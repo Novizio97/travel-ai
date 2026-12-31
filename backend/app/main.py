@@ -857,6 +857,7 @@ def create_app(custom_settings: Settings | None = None, *, start_workers: bool =
                 return import_places_from_xlsx(
                     conn,
                     data,
+                    filename=file.filename or "",
                     mark_saved=markSaved,
                     default_country=defaultCountry,
                     default_city=defaultCity,

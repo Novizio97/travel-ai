@@ -16,7 +16,8 @@ export interface ImportXlsxResult {
   mergedCount: number;
   reviewCount: number;
   skippedCount: number;
-  skippedRows: Array<{ row: number; name: string; reason: string }>;
+  skippedRows: Array<{ row: number; sheet?: string; name: string; reason: string }>;
+  sheetSummaries?: Array<{ sheet: string; created: number; merged: number; skipped: number }>;
   importedPlaceIds: string[];
   detectedColumns: string[];
 }

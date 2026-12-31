@@ -176,11 +176,20 @@ export function ImportXlsxModal({
                 <strong>{result.reviewCount}</strong> · Dilewati:{' '}
                 <strong>{result.skippedCount}</strong>
               </p>
+              {result.sheetSummaries && result.sheetSummaries.length > 0 && (
+                <div className="mt-2 max-h-28 overflow-y-auto rounded-xl bg-white/75 p-2 text-[11px] text-[#17324D] dark:bg-[#140F13] dark:text-[#E9DED5]">
+                  {result.sheetSummaries.map((sh) => (
+                    <p key={sh.sheet}>
+                      <strong>{sh.sheet}</strong>: {sh.created} baru, {sh.merged} digabung, {sh.skipped} dilewati
+                    </p>
+                  ))}
+                </div>
+              )}
               {result.skippedRows.length > 0 && (
                 <div className="mt-2 max-h-28 overflow-y-auto rounded-xl bg-white/80 p-2 text-[11px] text-rose-700 dark:bg-[#140F13] dark:text-rose-300">
                   {result.skippedRows.map((s) => (
-                    <p key={`${s.row}-${s.name}`}>
-                      Baris {s.row} ({s.name}): {s.reason}
+                    <p key={`${s.sheet ?? ''}-${s.row}-${s.name}`}>
+                      {s.sheet ? `[${s.sheet}] ` : ''}Baris {s.row} ({s.name}): {s.reason}
                     </p>
                   ))}
                 </div>
