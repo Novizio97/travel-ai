@@ -1,0 +1,431 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-serif: "Playfair Display", Georgia, Cambria, serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Bright Blue Sky Light Mode Design Tokens */
+  --color-sky-blue: #75bdf2;
+  --color-sky-light: #b8e0fa;
+  --color-sky-pale: #e5f4ff;
+  --color-sky-deep: #2463a6;
+  --color-sky-accent: #3987d8;
+  --color-sky-cloud: #ffffff;
+  --color-sky-surface: #f1f8ff;
+  --color-sky-ink: #17324d;
+  --color-sky-muted: #58738d;
+
+  /* Moody Japanese Night Festival Dark Mode Design Tokens */
+  --color-matsuri-night: #100d10;
+  --color-matsuri-charcoal: #191316;
+  --color-matsuri-burgundy: #261419;
+  --color-matsuri-plum: #3a1d23;
+  --color-matsuri-crimson: #682a30;
+  --color-matsuri-lantern: #a95635;
+  --color-matsuri-amber: #c48650;
+  --color-matsuri-paper: #e9ded5;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  button:not(:disabled),
+  a[href],
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+
+  *:focus-visible {
+    outline: 2px solid #3987d8;
+    outline-offset: 2px;
+  }
+
+  html.dark *:focus-visible {
+    outline-color: #c48650;
+  }
+}
+
+.sky-daylight-gradient {
+  background: linear-gradient(
+    180deg,
+    #4ca3e8 0%,
+    #72bbf2 26%,
+    #9dd2f8 54%,
+    #c5e5fc 80%,
+    #dcf1ff 100%
+  );
+}
+
+.matsuri-night-gradient {
+  background: linear-gradient(
+    165deg,
+    #100c0f 0%,
+    #181014 34%,
+    #241218 64%,
+    #170f13 84%,
+    #100c0f 100%
+  );
+}
+
+/* Living Blue Sky — Multi-layer seamless horizontal cloud movement & ambient daylight */
+@keyframes cloudDriftFar {
+  0% {
+    transform: translate3d(0%, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes cloudDriftMid {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0%, 0, 0);
+  }
+}
+
+@keyframes cloudDriftNear {
+  0% {
+    transform: translate3d(0%, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes skyDaylightBreath {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.72;
+  }
+  50% {
+    transform: translate3d(-44px, 24px, 0) scale(1.08);
+    opacity: 0.96;
+  }
+}
+
+@keyframes skyDaylightDrift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.62;
+  }
+  50% {
+    transform: translate3d(52px, -22px, 0) scale(1.07);
+    opacity: 0.88;
+  }
+}
+
+.animate-cloud-far {
+  animation: cloudDriftFar 112s linear infinite;
+}
+
+.animate-cloud-mid {
+  animation: cloudDriftMid 80s linear infinite;
+  animation-delay: -22s;
+}
+
+.animate-cloud-near {
+  animation: cloudDriftNear 62s linear infinite;
+  animation-delay: -11s;
+}
+
+.animate-sky-daylight {
+  animation: skyDaylightBreath 32s ease-in-out infinite;
+}
+
+.animate-sky-daylight-secondary {
+  animation: skyDaylightDrift 44s ease-in-out infinite;
+}
+
+/* Moody Japanese Night Festival — Layered slow ambient burgundy & lantern glow drift */
+@keyframes matsuriBurgundyDrift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.84;
+  }
+  50% {
+    transform: translate3d(88px, 46px, 0) scale(1.09);
+    opacity: 1;
+  }
+}
+
+@keyframes matsuriLanternRightDrift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.8;
+  }
+  50% {
+    transform: translate3d(-96px, 52px, 0) scale(1.1);
+    opacity: 1;
+  }
+}
+
+@keyframes matsuriLanternMidDrift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.78;
+  }
+  50% {
+    transform: translate3d(118px, -38px, 0) scale(1.08);
+    opacity: 1;
+  }
+}
+
+@keyframes matsuriCrimsonLowerDrift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.82;
+  }
+  50% {
+    transform: translate3d(-84px, -44px, 0) scale(1.09);
+    opacity: 1;
+  }
+}
+
+@keyframes matsuriCenterDrift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.84;
+  }
+  50% {
+    transform: translate3d(-72px, 44px, 0) scale(1.07);
+    opacity: 1;
+  }
+}
+
+@keyframes matsuriLanternLowerDrift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.82;
+  }
+  50% {
+    transform: translate3d(-96px, -38px, 0) scale(1.08);
+    opacity: 1;
+  }
+}
+
+.animate-matsuri-burgundy {
+  animation: matsuriBurgundyDrift 32s ease-in-out infinite;
+}
+
+.animate-matsuri-center {
+  animation: matsuriCenterDrift 38s ease-in-out infinite;
+}
+
+.animate-matsuri-lantern-right {
+  animation: matsuriLanternRightDrift 34s ease-in-out infinite;
+}
+
+.animate-matsuri-lantern-mid {
+  animation: matsuriLanternMidDrift 42s ease-in-out infinite;
+}
+
+.animate-matsuri-crimson-lower {
+  animation: matsuriCrimsonLowerDrift 40s ease-in-out infinite;
+}
+
+.animate-matsuri-lantern-lower {
+  animation: matsuriLanternLowerDrift 44s ease-in-out infinite;
+}
+
+/* Reusable Scroll Reveal Motion (550-700ms smooth editorial deceleration) */
+.scroll-reveal {
+  transition-property: opacity, transform;
+  transition-duration: 620ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.scroll-reveal-pending {
+  opacity: 0;
+  transform: translate3d(0, 22px, 0);
+  will-change: opacity, transform;
+}
+
+.scroll-reveal-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+/* Short, snappy Page Route Transitions (240ms) */
+@keyframes pageEnterFade {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.page-transition-enter {
+  animation: pageEnterFade 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Subtle Microinteractions */
+@keyframes bookmarkPop {
+  0% {
+    transform: scale(1);
+  }
+  42% {
+    transform: scale(1.2);
+  }
+  74% {
+    transform: scale(0.95);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.animate-bookmark-pop {
+  animation: bookmarkPop 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes toastEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-toast-enter {
+  animation: toastEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes dropdownEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-dropdown-enter {
+  animation: dropdownEnter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: top right;
+}
+
+@keyframes drawerSlideIn {
+  from {
+    opacity: 0.6;
+    transform: translate3d(24px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-drawer-slide-in {
+  animation: drawerSlideIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hide horizontal scrollbar gently on touch-scrollable category rails */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Visible, theme-aware horizontal side-scrollbar for the Explore Countries carousel */
+.carousel-side-scrollbar::-webkit-scrollbar {
+  height: 8px;
+}
+
+.carousel-side-scrollbar::-webkit-scrollbar-track {
+  background: rgba(184, 224, 250, 0.55);
+  border-radius: 9999px;
+}
+
+.carousel-side-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(36, 99, 166, 0.58);
+  border-radius: 9999px;
+}
+
+.carousel-side-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(36, 99, 166, 0.82);
+}
+
+html.dark .carousel-side-scrollbar::-webkit-scrollbar-track {
+  background: rgba(233, 222, 213, 0.1);
+}
+
+html.dark .carousel-side-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(196, 134, 80, 0.62);
+}
+
+html.dark .carousel-side-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(196, 134, 80, 0.88);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .carousel-side-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(36, 99, 166, 0.58) rgba(184, 224, 250, 0.55);
+  }
+
+  html.dark .carousel-side-scrollbar {
+    scrollbar-color: rgba(196, 134, 80, 0.62) rgba(233, 222, 213, 0.1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .animate-cloud-far,
+  .animate-cloud-mid,
+  .animate-cloud-near,
+  .animate-sky-daylight,
+  .animate-sky-daylight-secondary,
+  .animate-matsuri-burgundy,
+  .animate-matsuri-center,
+  .animate-matsuri-lantern-right,
+  .animate-matsuri-lantern-mid,
+  .animate-matsuri-crimson-lower,
+  .animate-matsuri-lantern-lower {
+    animation: none !important;
+  }
+
+  .scroll-reveal,
+  .scroll-reveal-pending {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+}

@@ -1,0 +1,24 @@
+[Unit]
+Description=Travel AI Local-First Backend & Single-Origin Dashboard
+After=network-online.target ollama.service tailscaled.service
+Wants=network-online.target ollama.service tailscaled.service
+
+[Service]
+Type=simple
+User=marshal
+WorkingDirectory=/home/marshal/travel-ai/backend
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONPATH=/home/marshal/travel-ai/backend:/home/marshal/travel-ai
+ExecStart=/home/marshal/travel-ai/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8787 --log-level info
+Restart=always
+RestartSec=3
+TimeoutStopSec=15
+StandardOutput=journal
+StandardError=journal
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

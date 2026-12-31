@@ -1,0 +1,16 @@
+[Unit]
+Description=Travel AI User Service (Loopback Single-Origin API & UI)
+After=default.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/marshal/travel-ai/backend
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONPATH=/home/marshal/travel-ai/backend:/home/marshal/travel-ai
+ExecStart=/home/marshal/travel-ai/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8787 --log-level info
+Restart=always
+RestartSec=3
+TimeoutStopSec=15
+
+[Install]
+WantedBy=default.target

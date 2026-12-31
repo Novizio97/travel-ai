@@ -1,0 +1,7 @@
+[Unit]
+Description=Travel AI Daily SQLite Atomic Backup
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/marshal/travel-ai
+ExecStart=/home/marshal/travel-ai/backend/.venv/bin/python /home/marshal/travel-ai/scripts/backup_db.py

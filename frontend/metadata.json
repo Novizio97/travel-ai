@@ -1,0 +1,6 @@
+{
+  "name": "Travel AI",
+  "description": "Prototype dashboard interaktif untuk mengelola rekomendasi tempat makan dan tempat menarik secara lokal.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

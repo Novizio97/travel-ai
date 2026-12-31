@@ -1,0 +1,14 @@
+.env
+.env.local
+data/*.db
+data/*.db-wal
+data/*.db-shm
+tmp_media/*
+!tmp_media/.gitkeep
+backend/.venv/
+**/__pycache__/
+*.pyc
+frontend/node_modules/
+frontend/dist/
+.pytest_cache/
+*.log
