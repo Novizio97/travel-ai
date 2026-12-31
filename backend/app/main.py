@@ -298,6 +298,35 @@ def create_app(custom_settings: Settings | None = None, *, start_workers: bool =
             )
         return {"places": items, "total": len(items)}
 
+    @app.post("/api/places/import-xlsx")
+    async def api_import_places_xlsx(
+        file: UploadFile = File(...),
+        markSaved: bool = Form(default=False),
+        defaultCountry: str = Form(default=""),
+        defaultCity: str = Form(default=""),
+        session: dict[str, Any] = Depends(_require_auth),
+    ):
+        fname = (file.filename or "").lower()
+        if not fname.endswith(".xlsx"):
+            raise HTTPException(status_code=400, detail="Hanya berkas Excel (.xlsx) yang didukung.")
+        data = await file.read()
+        if len(data) > 15 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Ukuran berkas .xlsx maksimal 15 MB.")
+        try:
+            with get_conn(settings.db_path) as conn:
+                return import_places_from_xlsx(
+                    conn,
+                    data,
+                    filename=file.filename or "",
+                    mark_saved=markSaved,
+                    default_country=defaultCountry,
+                    default_city=defaultCity,
+                    actor_label=session["actorLabel"],
+                    actor_source=session["actorSource"],
+                )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
     @app.get("/api/places/{place_id}")
     def api_get_place(place_id: str, session: dict[str, Any] = Depends(_require_auth)):
         with get_conn(settings.db_path) as conn:
@@ -837,35 +866,6 @@ def create_app(custom_settings: Settings | None = None, *, start_workers: bool =
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             headers={"Content-Disposition": 'attachment; filename="travel-ai-places.xlsx"'},
         )
-
-    @app.post("/api/places/import-xlsx")
-    async def api_import_places_xlsx(
-        file: UploadFile = File(...),
-        markSaved: bool = Form(default=False),
-        defaultCountry: str = Form(default=""),
-        defaultCity: str = Form(default=""),
-        session: dict[str, Any] = Depends(_require_auth),
-    ):
-        fname = (file.filename or "").lower()
-        if not fname.endswith(".xlsx"):
-            raise HTTPException(status_code=400, detail="Hanya berkas Excel (.xlsx) yang didukung.")
-        data = await file.read()
-        if len(data) > 15 * 1024 * 1024:
-            raise HTTPException(status_code=413, detail="Ukuran berkas .xlsx maksimal 15 MB.")
-        try:
-            with get_conn(settings.db_path) as conn:
-                return import_places_from_xlsx(
-                    conn,
-                    data,
-                    filename=file.filename or "",
-                    mark_saved=markSaved,
-                    default_country=defaultCountry,
-                    default_city=defaultCity,
-                    actor_label=session["actorLabel"],
-                    actor_source=session["actorSource"],
-                )
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
 
     # ---------- Single-Origin React SPA Static Serving ----------
     dist_dir = Path(settings.frontend_dist_dir)
