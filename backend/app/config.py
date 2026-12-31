@@ -42,11 +42,12 @@ class Settings(BaseSettings):
     model_fallback: str = "qwen3.5:4b"
     model_vision: str = "qwen3.5:4b"
     model_embedding: str = "bge-m3"
-    ollama_num_ctx_4b: int = 4096
-    ollama_num_ctx_9b: int = 4096
-    ollama_num_predict: int = 1024
-    ollama_keep_alive: str = "60s"
-    ollama_timeout_seconds: int = 120
+    ollama_num_ctx_4b: int = 3072
+    ollama_num_ctx_9b: int = 2048
+    ollama_num_predict: int = 768
+    ollama_keep_alive: str = "30s"
+    ollama_timeout_seconds: int = 90
+    ollama_9b_min_avail_ram_mb: int = 7600
 
     whisper_enabled: bool = True
     whisper_model: str = "tiny"
