@@ -13,7 +13,7 @@ interface PlaceCardProps {
 
 export function PlaceCard({
   place,
-  aspect = 'portrait',
+  aspect = 'landscape',
   showCollectButton = false,
   onOpenPlace,
   onToggleSave,
@@ -23,13 +23,15 @@ export function PlaceCard({
   const [bookmarkPopKey, setBookmarkPopKey] = useState(0);
 
   const aspectClass =
-    aspect === 'landscape'
-      ? 'aspect-[4/3]'
+    aspect === 'portrait'
+      ? 'aspect-[4/5]'
       : aspect === 'square'
         ? 'aspect-square'
-        : 'aspect-[4/5]';
+        : 'aspect-[4/3]';
 
   const primarySource = place.sources[0]?.platform ?? null;
+  const displaySubtitle =
+    place.shortDescription || place.foodType || place.address || null;
 
   return (
     <article className="group flex h-full flex-col rounded-2xl border border-[#B8E0FA]/95 bg-[#F1F8FF]/94 p-2.5 shadow-[0_10px_26px_rgba(36,99,166,0.10)] transition-all duration-300 ease-out hover:-translate-y-1.5 hover:border-[#3987D8] hover:bg-white hover:shadow-[0_20px_40px_rgba(36,99,166,0.19)] dark:rounded-2xl dark:border-[#E9DED5]/[0.09] dark:bg-[#191316]/90 dark:p-2.5 dark:shadow-[0_12px_30px_rgba(0,0,0,0.45)] dark:hover:-translate-y-1 dark:hover:border-[#C48650]/40 dark:hover:bg-[#221519] dark:hover:shadow-[0_18px_42px_rgba(0,0,0,0.60)]">
@@ -53,7 +55,7 @@ export function PlaceCard({
             alt={`${place.name} in ${place.cityName}`}
             referrerPolicy="no-referrer"
             onError={() => setImgError(true)}
-            className="h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.06]"
+            className="h-full w-full object-cover object-center transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.05]"
           />
         ) : (
           <div
@@ -130,13 +132,13 @@ export function PlaceCard({
           {place.name}
         </button>
 
-        {place.shortDescription ? (
+        {displaySubtitle ? (
           <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[#4B6B8A] dark:text-[#B4A49B]">
-            {place.shortDescription}
+            {displaySubtitle}
           </p>
         ) : (
           <p className="mt-1 text-xs italic text-[#5C7B99] dark:text-[#8A7B73]">
-            Description not added yet
+            Belum ada catatan tambahan
           </p>
         )}
 

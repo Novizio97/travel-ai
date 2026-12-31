@@ -193,3 +193,70 @@ export function filterDiscoveryPreviewCandidates(
   });
   return matched.length > 0 ? matched : candidates;
 }
+
+const FALLBACK_CITY_COVER = '/src/assets/images/nico_hero_asia_twilight_1798683936653.jpg';
+
+/**
+ * Dynamically merges base catalog countries with any new country found in user places
+ * (added manually, via Telegram, or imported via .xlsx).
+ */
+export function mergeDynamicCountries(
+  baseCountries: CountryItem[],
+  places: ExplorePlace[],
+): CountryItem[] {
+  const bySlug = new Map<string, CountryItem>();
+  for (const c of baseCountries) {
+    bySlug.set(c.slug, { ...c, featuredCitySlugs: [...c.featuredCitySlugs] });
+  }
+
+  for (const p of places) {
+    if (!p.countrySlug || p.countrySlug === 'unknown') continue;
+    const existing = bySlug.get(p.countrySlug);
+    if (existing) {
+      if (p.citySlug && !existing.featuredCitySlugs.includes(p.citySlug)) {
+        existing.featuredCitySlugs.push(p.citySlug);
+      }
+      continue;
+    }
+    bySlug.set(p.countrySlug, {
+      slug: p.countrySlug,
+      name: p.countryName || p.countrySlug,
+      regionLabel: 'Personal Collection',
+      shortDescription: `Destinasi tersimpan dari koleksi pribadi di ${p.countryName}.`,
+      coverImage: p.coverImage || FALLBACK_CITY_COVER,
+      featuredCitySlugs: p.citySlug ? [p.citySlug] : [],
+    });
+  }
+
+  return Array.from(bySlug.values());
+}
+
+/**
+ * Dynamically merges base catalog cities with any new city found in user places
+ * (e.g., Osaka, Sapporo, Yokohama, Bali, Hanoi, etc.).
+ */
+export function mergeDynamicCities(
+  baseCities: CityItem[],
+  places: ExplorePlace[],
+): CityItem[] {
+  const bySlug = new Map<string, CityItem>();
+  for (const city of baseCities) {
+    bySlug.set(city.slug, { ...city });
+  }
+
+  for (const p of places) {
+    if (!p.citySlug || p.citySlug === 'unknown') continue;
+    if (bySlug.has(p.citySlug)) continue;
+    bySlug.set(p.citySlug, {
+      slug: p.citySlug,
+      name: p.cityName || p.citySlug,
+      countrySlug: p.countrySlug,
+      countryName: p.countryName,
+      shortIntro: `Kumpulan tempat tersimpan di ${p.cityName}, ${p.countryName}.`,
+      coverImage: p.coverImage || FALLBACK_CITY_COVER,
+      isPopularExample: false,
+    });
+  }
+
+  return Array.from(bySlug.values());
+}

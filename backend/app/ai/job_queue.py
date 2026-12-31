@@ -11,7 +11,9 @@ from typing import Any
 from app.ai.ollama_router import LocalAIRouter, transcribe_uploaded_audio_local
 from app.config import Settings
 from app.db.database import get_conn, log_audit, new_id, utc_now_iso
+from app.services.image_finder import apply_place_cover_image, find_public_image_for_place
 from app.services.places_service import (
+    get_place,
     list_places,
     normalize_category,
     normalize_country,
@@ -270,6 +272,8 @@ class SerialJobWorker:
             return await self._job_analyze_upload_image(payload)
         if job_type == "transcribe_upload_audio":
             return await self._job_transcribe_upload_audio(payload)
+        if job_type == "fetch_images_batch":
+            return await self._job_fetch_images_batch(payload)
         raise ValueError(f"Unknown job_type: {job_type}")
 
     async def _job_ai_discover(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -609,3 +613,41 @@ class SerialJobWorker:
                 file_path.unlink(missing_ok=True)
             except Exception:
                 pass
+
+    async def _job_fetch_images_batch(self, payload: dict[str, Any]) -> dict[str, Any]:
+        limit = max(1, min(30, int(payload.get("limit") or 12)))
+        actor_label = payload.get("actorLabel", "dashboard")
+        with get_conn(self.settings.db_path) as conn:
+            rows = conn.execute(
+                """
+                SELECT id FROM places
+                WHERE cover_image LIKE '/src/assets/images/%' OR cover_image = ''
+                ORDER BY added_order DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+            targets = [get_place(conn, r["id"]) for r in rows]
+
+        updated_count = 0
+        checked_count = 0
+        for place in targets:
+            if not place:
+                continue
+            checked_count += 1
+            res = await find_public_image_for_place(place, self.settings)
+            if res.get("found") and res.get("imageUrl"):
+                with get_conn(self.settings.db_path) as conn:
+                    apply_place_cover_image(
+                        conn,
+                        place["id"],
+                        res["imageUrl"],
+                        source_note=res["sourceNote"],
+                        actor_label=actor_label,
+                    )
+                updated_count += 1
+        return {
+            "checkedCount": checked_count,
+            "updatedCount": updated_count,
+            "modelUsed": "public-image-finder",
+        }

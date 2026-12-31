@@ -23,6 +23,11 @@ from app.auth import (
 from app.config import Settings, get_settings
 from app.db.database import get_conn, new_id, run_migrations
 from app.services.export_service import export_places_xlsx_bytes
+from app.services.image_finder import (
+    apply_place_cover_image,
+    find_public_image_for_place,
+    save_uploaded_place_image,
+)
 from app.services.import_service import import_places_from_xlsx
 from app.services.knowledge_service import (
     create_knowledge_item,
@@ -327,6 +332,30 @@ def create_app(custom_settings: Settings | None = None, *, start_workers: bool =
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
+    @app.post("/api/places/fetch-images-batch", status_code=202)
+    def api_fetch_images_batch(
+        payload: dict[str, Any] | None = None,
+        session: dict[str, Any] = Depends(_require_auth),
+    ):
+        limit = int((payload or {}).get("limit") or 12)
+        with get_conn(settings.db_path) as conn:
+            job = enqueue_job(
+                conn,
+                job_type="fetch_images_batch",
+                payload={"limit": limit, "actorLabel": session["actorLabel"]},
+                priority=40,
+                created_by=session["actorLabel"],
+            )
+        return {"job": job}
+
+    @app.get("/api/media/{filename}")
+    def api_get_uploaded_media(filename: str):
+        safe_name = Path(filename).name
+        target = Path(settings.db_path).resolve().parent / "uploads" / safe_name
+        if not target.exists() or not target.is_file():
+            raise HTTPException(status_code=404, detail="Media tidak ditemukan.")
+        return FileResponse(str(target))
+
     @app.get("/api/places/{place_id}")
     def api_get_place(place_id: str, session: dict[str, Any] = Depends(_require_auth)):
         with get_conn(settings.db_path) as conn:
@@ -426,6 +455,51 @@ def create_app(custom_settings: Settings | None = None, *, start_workers: bool =
             )
             place = get_place(conn, place_id)
         return {"source": src, "place": place}
+
+    @app.post("/api/places/{place_id}/fetch-image")
+    async def api_fetch_place_image(place_id: str, session: dict[str, Any] = Depends(_require_auth)):
+        with get_conn(settings.db_path) as conn:
+            place = get_place(conn, place_id)
+        if not place:
+            raise HTTPException(status_code=404, detail="Tempat tidak ditemukan.")
+        res = await find_public_image_for_place(place, settings)
+        if not res.get("found") or not res.get("imageUrl"):
+            return {"found": False, "message": res["sourceNote"], "place": place}
+        with get_conn(settings.db_path) as conn:
+            updated = apply_place_cover_image(
+                conn,
+                place_id,
+                res["imageUrl"],
+                source_note=res["sourceNote"],
+                actor_label=session["actorLabel"],
+            )
+        return {"found": True, "sourceNote": res["sourceNote"], "place": updated}
+
+    @app.post("/api/places/{place_id}/upload-image")
+    async def api_upload_place_image(
+        place_id: str,
+        file: UploadFile = File(...),
+        session: dict[str, Any] = Depends(_require_auth),
+    ):
+        data = await file.read()
+        if len(data) > 10 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Ukuran foto maksimal 10 MB.")
+        uploads_dir = Path(settings.db_path).resolve().parent / "uploads"
+        try:
+            rel_url = save_uploaded_place_image(uploads_dir, data, file.filename or "photo.jpg")
+            with get_conn(settings.db_path) as conn:
+                updated = apply_place_cover_image(
+                    conn,
+                    place_id,
+                    rel_url,
+                    source_note="Foto diunggah manual oleh pengguna",
+                    actor_label=session["actorLabel"],
+                )
+            return {"place": updated}
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
 
     @app.post("/api/places/{place_id}/geocode")
     async def api_geocode_place(place_id: str, session: dict[str, Any] = Depends(_require_auth)):

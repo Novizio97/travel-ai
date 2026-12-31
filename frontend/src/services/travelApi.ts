@@ -126,6 +126,28 @@ export const travelApi = {
       `/api/places/${encodeURIComponent(id)}/geocode`,
       { method: 'POST' },
     ),
+  fetchPlaceImage: (id: string) =>
+    apiFetch<{ found: boolean; message?: string; sourceNote?: string; place: ExplorePlace }>(
+      `/api/places/${encodeURIComponent(id)}/fetch-image`,
+      { method: 'POST' },
+    ),
+  uploadPlaceImage: async (id: string, file: File): Promise<ExplorePlace> => {
+    const fd = new FormData();
+    fd.append('file', file);
+    const res = await apiFetch<{ place: ExplorePlace }>(
+      `/api/places/${encodeURIComponent(id)}/upload-image`,
+      {
+        method: 'POST',
+        body: fd,
+      },
+    );
+    return res.place;
+  },
+  fetchPlaceImagesBatch: (limit = 12) =>
+    apiFetch<{ job: JobRecord }>('/api/places/fetch-images-batch', {
+      method: 'POST',
+      body: JSON.stringify({ limit }),
+    }),
   deletePlace: (id: string, confirmName: string) =>
     apiFetch<{ deleted: boolean; name: string }>(`/api/places/${encodeURIComponent(id)}`, {
       method: 'DELETE',

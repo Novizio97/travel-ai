@@ -26,7 +26,7 @@ import type {
   ExploreRoute,
   ThemeMode,
 } from './types/explore';
-import { getCityBySlug, getSavedPlaces } from './utils/explore';
+import { getCityBySlug, getSavedPlaces, mergeDynamicCities } from './utils/explore';
 import { buildRouteTransitionKey } from './utils/motion';
 
 const THEME_STORAGE_KEY = 'nico_ai_theme_v1';
@@ -142,24 +142,14 @@ export function App() {
     return 'explore';
   }, [route.view]);
 
+  const allCities = useMemo(() => mergeDynamicCities(MOCK_CITIES, places), [places]);
+
   const activeCity = useMemo<CityItem | null>(() => {
     if (route.view !== 'city') return null;
-    const known = getCityBySlug(MOCK_CITIES, route.citySlug);
+    const known = getCityBySlug(allCities, route.citySlug);
     if (known) return known;
-    const fromPlace = places.find((p) => p.citySlug === route.citySlug);
-    if (fromPlace) {
-      return {
-        slug: fromPlace.citySlug,
-        name: fromPlace.cityName,
-        countrySlug: fromPlace.countrySlug,
-        countryName: fromPlace.countryName,
-        shortIntro: `Koleksi tempat tersimpan di ${fromPlace.cityName}, ${fromPlace.countryName}.`,
-        coverImage: fromPlace.coverImage,
-        isPopularExample: false,
-      };
-    }
-    return MOCK_CITIES[0];
-  }, [route, places]);
+    return allCities[0] ?? MOCK_CITIES[0];
+  }, [route, allCities]);
 
   const activePlace = useMemo<ExplorePlace | null>(() => {
     if (route.view !== 'place') return null;
@@ -276,7 +266,7 @@ export function App() {
   const placeBackLabel = useMemo(() => {
     if (route.view !== 'place') return 'Back to Explore';
     if (route.returnTo === 'city' && route.returnCitySlug) {
-      const c = getCityBySlug(MOCK_CITIES, route.returnCitySlug);
+      const c = getCityBySlug(allCities, route.returnCitySlug);
       return c ? `Back to ${c.name}` : 'Back to City';
     }
     if (route.returnTo === 'collection') return 'Back to My Collection';
@@ -453,6 +443,8 @@ export function App() {
               onOpenImportXlsx={(defaultMarkSaved) =>
                 setImportModalState({ open: true, markSaved: defaultMarkSaved })
               }
+              onRefreshPlaces={loadWorkspaceData}
+              onToast={setToastMessage}
             />
           )}
 

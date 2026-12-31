@@ -1,9 +1,22 @@
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
-import { Download, Plus, Sparkles, Upload } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Image as ImageIcon,
+  Plus,
+  Sparkles,
+  Upload,
+} from 'lucide-react';
 import { MOCK_CITIES, MOCK_COUNTRIES } from '../../data/mockExploreData';
-import { travelApi } from '../../services/travelApi';
+import { pollJobUntilDone, travelApi } from '../../services/travelApi';
 import type { ExplorePlace } from '../../types/explore';
-import { getRecentlyAddedPlaces, getSavedPlaces } from '../../utils/explore';
+import {
+  getRecentlyAddedPlaces,
+  getSavedPlaces,
+  mergeDynamicCities,
+  mergeDynamicCountries,
+} from '../../utils/explore';
 import {
   DEFAULT_SMART_FILTER_STATE,
   filterAndSortPlaces,
@@ -16,6 +29,8 @@ import { ScrollReveal } from './ScrollReveal';
 import { SmartPlaceSearchFilterBar } from './SmartPlaceSearchFilterBar';
 import { EmptyState } from './StateBlocks';
 
+const PAGE_SIZE_OPTIONS = [10, 20, 50, 75, 100] as const;
+
 interface MyCollectionViewProps {
   mode: 'collection' | 'saved';
   places: ExplorePlace[];
@@ -25,6 +40,8 @@ interface MyCollectionViewProps {
   onNavigateDiscovery: () => void;
   onOpenAddPlace: () => void;
   onOpenImportXlsx: (defaultMarkSaved: boolean) => void;
+  onRefreshPlaces: () => Promise<void>;
+  onToast: (msg: string) => void;
 }
 
 export function MyCollectionView({
@@ -36,12 +53,24 @@ export function MyCollectionView({
   onNavigateDiscovery,
   onOpenAddPlace,
   onOpenImportXlsx,
+  onRefreshPlaces,
+  onToast,
 }: MyCollectionViewProps) {
   const [filters, setFilters] = useState<SmartPlaceFilterState>(DEFAULT_SMART_FILTER_STATE);
+  const [pageSize, setPageSize] = useState<number>(20);
+  const [page, setPage] = useState<number>(1);
+  const [fetchingImages, setFetchingImages] = useState(false);
 
   useEffect(() => {
     setFilters(DEFAULT_SMART_FILTER_STATE);
+    setPage(1);
   }, [mode]);
+
+  const allCountries = useMemo(
+    () => mergeDynamicCountries(MOCK_COUNTRIES, places),
+    [places],
+  );
+  const allCities = useMemo(() => mergeDynamicCities(MOCK_CITIES, places), [places]);
 
   const basePlaces = useMemo(
     () => (mode === 'saved' ? getSavedPlaces(places) : places.filter((p) => p.inCollection)),
@@ -58,12 +87,50 @@ export function MyCollectionView({
     [basePlaces, deferredFilters],
   );
 
+  const totalPages = Math.max(1, Math.ceil(displayedPlaces.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+
+  useEffect(() => {
+    setPage(1);
+  }, [deferredFilters, pageSize]);
+
+  const pagedPlaces = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return displayedPlaces.slice(start, start + pageSize);
+  }, [displayedPlaces, safePage, pageSize]);
+
   const recentlyAdded = useMemo(() => getRecentlyAddedPlaces(places, 4), [places]);
   const hasActiveFilters = hasAnyActiveSmartFilter(filters, true);
 
   const resetFilters = () => {
     setFilters(DEFAULT_SMART_FILTER_STATE);
+    setPage(1);
   };
+
+  const handleBatchFetchImages = async () => {
+    setFetchingImages(true);
+    try {
+      const { job } = await travelApi.fetchPlaceImagesBatch(12);
+      onToast('Mencari foto publik untuk 12 toko secara bertahap...');
+      const done = await pollJobUntilDone(job.id, undefined, 160_000);
+      if (done.status === 'succeeded' && done.result) {
+        const r = done.result as { checkedCount?: number; updatedCount?: number };
+        await onRefreshPlaces();
+        onToast(
+          `Pencarian foto selesai: ${r.updatedCount ?? 0} dari ${r.checkedCount ?? 0} tempat diperbarui fotonya.`,
+        );
+      } else {
+        onToast(done.errorMessage || 'Pencarian foto batch gagal.');
+      }
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Gagal menjalankan pencarian foto.');
+    } finally {
+      setFetchingImages(false);
+    }
+  };
+
+  const rangeStart = displayedPlaces.length === 0 ? 0 : (safePage - 1) * pageSize + 1;
+  const rangeEnd = Math.min(displayedPlaces.length, safePage * pageSize);
 
   return (
     <div className="space-y-10 pb-16">
@@ -81,7 +148,7 @@ export function MyCollectionView({
           <p className="mt-2 max-w-xl text-sm leading-relaxed text-[#24476B] dark:text-[#B4A49B]">
             {mode === 'saved'
               ? 'Your starred shortlist synced via local SQLite across devices on Tailscale.'
-              : 'Every restaurant, cafe, hotel, shopping spot, and place saved from Telegram, manual entry, and local AI Discovery.'}
+              : 'Every restaurant, cafe, hotel, shopping spot, and place saved from Telegram, Excel import, manual entry, and local AI Discovery.'}
           </p>
         </div>
 
@@ -89,7 +156,7 @@ export function MyCollectionView({
           <button
             type="button"
             onClick={onOpenAddPlace}
-            className="inline-flex min-h-[42px] shrink-0 items-center gap-2 rounded-full border border-[#9FD0F6] bg-white/92 px-4 py-2 text-xs font-semibold text-[#17324D] shadow-xs transition-all hover:border-[#3987D8] dark:border-[#E9DED5]/[0.12] dark:bg-[#191316] dark:text-[#E9DED5] whitespace-nowrap"
+            className="inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-full border border-[#9FD0F6] bg-white/92 px-4 py-2 text-xs font-semibold text-[#17324D] shadow-xs transition-all hover:border-[#3987D8] dark:border-[#E9DED5]/[0.12] dark:bg-[#191316] dark:text-[#E9DED5] whitespace-nowrap"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             <span>Add Place</span>
@@ -98,7 +165,7 @@ export function MyCollectionView({
           <button
             type="button"
             onClick={() => onOpenImportXlsx(mode === 'saved')}
-            className="inline-flex min-h-[42px] shrink-0 items-center gap-2 rounded-full border border-[#9FD0F6] bg-white/92 px-4 py-2 text-xs font-semibold text-[#17324D] shadow-xs transition-all hover:border-[#3987D8] dark:border-[#E9DED5]/[0.12] dark:bg-[#191316] dark:text-[#E9DED5] whitespace-nowrap"
+            className="inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-full border border-[#9FD0F6] bg-white/92 px-4 py-2 text-xs font-semibold text-[#17324D] shadow-xs transition-all hover:border-[#3987D8] dark:border-[#E9DED5]/[0.12] dark:bg-[#191316] dark:text-[#E9DED5] whitespace-nowrap"
           >
             <Upload className="h-4 w-4" aria-hidden="true" />
             <span>Import .xlsx</span>
@@ -107,7 +174,7 @@ export function MyCollectionView({
           <a
             href={travelApi.exportExcelUrl}
             download="travel-ai-places.xlsx"
-            className="inline-flex min-h-[42px] shrink-0 items-center gap-2 rounded-full border border-[#9FD0F6] bg-white/92 px-4 py-2 text-xs font-semibold text-[#17324D] shadow-xs transition-all hover:border-[#3987D8] dark:border-[#E9DED5]/[0.12] dark:bg-[#191316] dark:text-[#E9DED5] whitespace-nowrap"
+            className="inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-full border border-[#9FD0F6] bg-white/92 px-4 py-2 text-xs font-semibold text-[#17324D] shadow-xs transition-all hover:border-[#3987D8] dark:border-[#E9DED5]/[0.12] dark:bg-[#191316] dark:text-[#E9DED5] whitespace-nowrap"
           >
             <Download className="h-4 w-4" aria-hidden="true" />
             <span>Export .xlsx</span>
@@ -115,8 +182,18 @@ export function MyCollectionView({
 
           <button
             type="button"
+            disabled={fetchingImages}
+            onClick={() => void handleBatchFetchImages()}
+            className="inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-full border border-[#9FD0F6] bg-white/92 px-4 py-2 text-xs font-semibold text-[#2463A6] shadow-xs transition-all hover:border-[#3987D8] disabled:opacity-50 dark:border-[#C48650]/35 dark:bg-[#261419] dark:text-[#C48650] whitespace-nowrap"
+          >
+            <ImageIcon className="h-4 w-4" aria-hidden="true" />
+            <span>{fetchingImages ? 'Mencari Foto...' : 'Cari Foto Toko (Auto)'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={onNavigateDiscovery}
-            className="inline-flex min-h-[42px] shrink-0 items-center gap-2 rounded-full bg-[#2463A6] px-5 py-2 text-xs font-semibold text-white shadow-[0_8px_20px_rgba(36,99,166,0.22)] transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#1D538E] active:translate-y-0 active:scale-[0.97] dark:border dark:border-[#C48650]/30 dark:bg-[#682A30] dark:text-[#E9DED5] dark:shadow-none dark:hover:bg-[#7D343A] whitespace-nowrap"
+            className="inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-full bg-[#2463A6] px-5 py-2 text-xs font-semibold text-white shadow-[0_8px_20px_rgba(36,99,166,0.22)] transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#1D538E] active:translate-y-0 active:scale-[0.97] dark:border dark:border-[#C48650]/30 dark:bg-[#682A30] dark:text-[#E9DED5] dark:shadow-none dark:hover:bg-[#7D343A] whitespace-nowrap"
           >
             <Sparkles className="h-4 w-4" aria-hidden="true" />
             <span>Discover New Places</span>
@@ -128,8 +205,8 @@ export function MyCollectionView({
         <SmartPlaceSearchFilterBar
           idPrefix={mode === 'saved' ? 'saved' : 'collection'}
           filters={filters}
-          countries={MOCK_COUNTRIES}
-          cities={MOCK_CITIES}
+          countries={allCountries}
+          cities={allCities}
           totalCount={basePlaces.length}
           filteredCount={displayedPlaces.length}
           priceDataAvailable={priceDataAvailable}
@@ -175,28 +252,93 @@ export function MyCollectionView({
         </section>
       )}
 
-      <section aria-label="Places grid" className="space-y-4">
-        {mode === 'collection' && !hasActiveFilters && (
-          <ScrollReveal>
-            <h2 className="border-t border-[#B8E0FA]/90 pt-8 font-serif text-xl font-semibold text-[#17324D] dark:border-[#E9DED5]/[0.08] dark:text-[#E9DED5]">
-              All Collected Places
+      {/* Full Grid with Page Size Selector (10, 20, 50, 75, 100) + Pagination */}
+      <section aria-label="Places grid" className="space-y-5">
+        <div className="flex flex-col gap-3 border-t border-[#B8E0FA]/90 pt-6 dark:border-[#E9DED5]/[0.08] sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="font-serif text-xl font-semibold text-[#17324D] dark:text-[#E9DED5]">
+              {mode === 'saved' ? 'Saved Places List' : 'All Collected Places'}
             </h2>
-          </ScrollReveal>
-        )}
-
-        {displayedPlaces.length > 0 ? (
-          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            {displayedPlaces.map((place, index) => (
-              <div key={place.id} className="h-full">
-                <PlaceCard
-                  place={place}
-                  aspect={index % 4 === 2 ? 'square' : 'portrait'}
-                  onOpenPlace={onOpenPlace}
-                  onToggleSave={onToggleSavePlace}
-                />
-              </div>
-            ))}
+            <p className="mt-0.5 text-xs text-[#4B6B8A] tabular-nums dark:text-[#A6978E]">
+              Menampilkan {rangeStart}–{rangeEnd} dari {displayedPlaces.length} tempat
+            </p>
           </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-medium text-[#4B6B8A] dark:text-[#A6978E]">Tampilkan:</span>
+            <div
+              role="group"
+              aria-label="Jumlah tempat per halaman"
+              className="inline-flex items-center rounded-full border border-[#9FD0F6] bg-white/92 p-0.5 dark:border-[#E9DED5]/[0.11] dark:bg-[#191316]"
+            >
+              {PAGE_SIZE_OPTIONS.map((size) => (
+                <button
+                  key={size}
+                  type="button"
+                  onClick={() => setPageSize(size)}
+                  aria-pressed={pageSize === size}
+                  className={`rounded-full px-3 py-1 font-mono text-xs font-semibold transition-colors ${
+                    pageSize === size
+                      ? 'bg-[#2463A6] text-white dark:bg-[#682A30] dark:text-[#E9DED5]'
+                      : 'text-[#4B6B8A] hover:text-[#17324D] dark:text-[#A6978E] dark:hover:text-[#E9DED5]'
+                  }`}
+                >
+                  {size}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {pagedPlaces.length > 0 ? (
+          <>
+            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+              {pagedPlaces.map((place) => (
+                <div key={place.id} className="h-full">
+                  <PlaceCard
+                    place={place}
+                    aspect="landscape"
+                    onOpenPlace={onOpenPlace}
+                    onToggleSave={onToggleSavePlace}
+                  />
+                </div>
+              ))}
+            </div>
+
+            {totalPages > 1 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#B8E0FA]/70 pt-5 text-xs dark:border-[#E9DED5]/[0.08]">
+                <span className="text-[#4B6B8A] tabular-nums dark:text-[#A6978E]">
+                  Halaman {safePage} dari {totalPages}
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => {
+                      setPage((p) => Math.max(1, p - 1));
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full border border-[#9FD0F6] bg-white/92 px-3.5 py-1.5 font-semibold text-[#17324D] disabled:opacity-40 dark:border-[#E9DED5]/[0.12] dark:bg-[#191316] dark:text-[#E9DED5]"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                    <span>Sebelumnya</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages}
+                    onClick={() => {
+                      setPage((p) => Math.min(totalPages, p + 1));
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full border border-[#9FD0F6] bg-white/92 px-3.5 py-1.5 font-semibold text-[#17324D] disabled:opacity-40 dark:border-[#E9DED5]/[0.12] dark:bg-[#191316] dark:text-[#E9DED5]"
+                  >
+                    <span>Berikutnya</span>
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
         ) : (
           <EmptyState
             title={
@@ -210,11 +352,11 @@ export function MyCollectionView({
               hasActiveFilters
                 ? 'Adjust your search term, country, city, or category filter — or explore new places with TRAVEL AI.'
                 : mode === 'saved'
-                  ? 'Tap the bookmark icon on any destination card across Explore or AI Discovery to keep it on your shortlist.'
-                  : 'Start exploring destinations across Asia, add a place manually, or ask TRAVEL AI to discover new spots.'
+                  ? 'Tap the bookmark icon on any destination card or import an Excel (.xlsx) file.'
+                  : 'Start exploring destinations across Asia, add a place manually, import Excel, or ask TRAVEL AI.'
             }
-            actionLabel={hasActiveFilters ? 'Clear all filters' : 'Add Place Manually'}
-            onAction={hasActiveFilters ? resetFilters : onOpenAddPlace}
+            actionLabel={hasActiveFilters ? 'Clear all filters' : 'Import .xlsx'}
+            onAction={hasActiveFilters ? resetFilters : () => onOpenImportXlsx(mode === 'saved')}
             secondaryActionLabel="Explore Asia"
             onSecondaryAction={onNavigateExplore}
           />

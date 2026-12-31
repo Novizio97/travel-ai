@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   ArrowLeft,
   Bookmark,
@@ -6,12 +6,14 @@ import {
   Clock,
   Compass,
   ExternalLink,
+  Image as ImageIcon,
   MapPin,
   Pencil,
   Plus,
   Receipt,
   Sparkles,
   Trash2,
+  Upload,
   Utensils,
 } from 'lucide-react';
 import { travelApi } from '../../services/travelApi';
@@ -82,6 +84,41 @@ export function PlaceDetailView({
   const [sourceLabel, setSourceLabel] = useState('');
   const [sourceUrl, setSourceUrl] = useState('');
   const [geocoding, setGeocoding] = useState(false);
+  const [fetchingPhoto, setFetchingPhoto] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+
+  const handleFetchPhoto = async () => {
+    setFetchingPhoto(true);
+    try {
+      const res = await travelApi.fetchPlaceImage(place.id);
+      if (res.found) {
+        onPlaceUpdated(res.place);
+        onToast(`Foto toko diperbarui (${res.sourceNote}).`);
+      } else {
+        onToast(res.message || 'Foto publik toko tidak ditemukan.');
+      }
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Gagal mencari foto toko.');
+    } finally {
+      setFetchingPhoto(false);
+    }
+  };
+
+  const handleUploadPhoto = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingPhoto(true);
+    try {
+      const updated = await travelApi.uploadPlaceImage(place.id, file);
+      onPlaceUpdated(updated);
+      onToast('Foto tempat berhasil diunggah dan diganti.');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Gagal mengunggah foto.');
+    } finally {
+      setUploadingPhoto(false);
+      e.target.value = '';
+    }
+  };
 
   const handleAddSource = async (e: FormEvent) => {
     e.preventDefault();
@@ -233,7 +270,32 @@ export function PlaceDetailView({
         </h1>
       </header>
 
-      <ImageGallery images={place.galleryImages} placeName={place.name} />
+      <div className="space-y-3">
+        <ImageGallery images={place.galleryImages} placeName={place.name} />
+        {place.inCollection && (
+          <div className="flex flex-wrap items-center gap-2.5 text-xs">
+            <button
+              type="button"
+              disabled={fetchingPhoto}
+              onClick={() => void handleFetchPhoto()}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#9FD0F6] bg-white/92 px-3.5 py-1.5 font-semibold text-[#2463A6] hover:border-[#3987D8] disabled:opacity-50 dark:border-[#C48650]/35 dark:bg-[#261419] dark:text-[#C48650]"
+            >
+              <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{fetchingPhoto ? 'Mencari foto...' : 'Cari Foto Toko Otomatis'}</span>
+            </button>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#9FD0F6] bg-white/92 px-3.5 py-1.5 font-semibold text-[#17324D] hover:border-[#3987D8] dark:border-[#E9DED5]/[0.13] dark:bg-[#191316] dark:text-[#E9DED5]">
+              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{uploadingPhoto ? 'Mengunggah...' : 'Ganti / Upload Foto'}</span>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="hidden"
+                onChange={(e) => void handleUploadPhoto(e)}
+              />
+            </label>
+          </div>
+        )}
+      </div>
 
       <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
         <ScrollReveal className="lg:col-span-7">

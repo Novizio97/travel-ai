@@ -16,6 +16,8 @@ import {
   countCollectedPlacesForCity,
   countCollectedPlacesForCountry,
   getCitiesForCountry,
+  mergeDynamicCities,
+  mergeDynamicCountries,
 } from '../../utils/explore';
 import {
   DEFAULT_SMART_FILTER_STATE,
@@ -66,26 +68,46 @@ export function ExploreHomeView({
   const [placeBudget, setPlaceBudget] = useState<PriceBudgetTier>('all');
   const [placeSortBy, setPlaceSortBy] = useState<PlaceSortOption>('recent');
 
+  const allCountries = useMemo(
+    () => mergeDynamicCountries(MOCK_COUNTRIES, places),
+    [places],
+  );
+
+  const allCities = useMemo(
+    () => mergeDynamicCities(MOCK_CITIES, places),
+    [places],
+  );
+
   const selectedCountry = useMemo<CountryItem | null>(
-    () => MOCK_COUNTRIES.find((c) => c.slug === selectedCountrySlug) ?? null,
-    [selectedCountrySlug],
+    () => allCountries.find((c) => c.slug === selectedCountrySlug) ?? null,
+    [allCountries, selectedCountrySlug],
   );
 
   // Keep city selection valid whenever country changes via CountryCarousel or filter dropdown
   useEffect(() => {
     if (placeCitySlug === 'all') return;
-    const validCities = getCascadingCityOptions(MOCK_CITIES, selectedCountrySlug ?? 'all');
+    const validCities = getCascadingCityOptions(allCities, selectedCountrySlug ?? 'all');
     if (!validCities.some((city) => city.slug === placeCitySlug)) {
       setPlaceCitySlug('all');
     }
-  }, [selectedCountrySlug, placeCitySlug]);
+  }, [allCities, selectedCountrySlug, placeCitySlug]);
 
   const displayedCities = useMemo(() => {
     if (selectedCountrySlug) {
-      return getCitiesForCountry(MOCK_CITIES, selectedCountrySlug);
+      return getCitiesForCountry(allCities, selectedCountrySlug).sort(
+        (a, b) =>
+          countCollectedPlacesForCity(places, b.slug) -
+          countCollectedPlacesForCity(places, a.slug),
+      );
     }
-    return MOCK_CITIES.filter((c) => c.isPopularExample);
-  }, [selectedCountrySlug]);
+    return allCities
+      .filter((c) => c.isPopularExample || countCollectedPlacesForCity(places, c.slug) > 0)
+      .sort(
+        (a, b) =>
+          countCollectedPlacesForCity(places, b.slug) -
+          countCollectedPlacesForCity(places, a.slug),
+      );
+  }, [allCities, places, selectedCountrySlug]);
 
   const collectedPlaces = useMemo(
     () => places.filter((p) => p.inCollection),
@@ -254,7 +276,7 @@ export function ExploreHomeView({
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/20 pt-4 text-xs text-[#E5F4FF]/90 dark:border-[#E9DED5]/15 dark:text-[#B4A49B]">
                 <span className="tabular-nums">
                   {places.filter((p) => p.inCollection).length} places in workspace ·{' '}
-                  {MOCK_COUNTRIES.length} Asian destinations
+                  {allCountries.length} destinations
                 </span>
                 <button
                   type="button"
@@ -274,7 +296,7 @@ export function ExploreHomeView({
       <section aria-labelledby="heading-explore-countries" className="min-w-0">
         <ScrollReveal>
           <CountryCarousel
-            countries={MOCK_COUNTRIES}
+            countries={allCountries}
             selectedCountrySlug={selectedCountrySlug}
             getCollectedCount={(slug) => countCollectedPlacesForCountry(places, slug)}
             onSelectCountry={handleCountryClick}
@@ -298,7 +320,7 @@ export function ExploreHomeView({
                     <option value="all" className="bg-white text-[#17324D] dark:bg-[#191316] dark:text-[#E9DED5]">
                       All Countries
                     </option>
-                    {MOCK_COUNTRIES.map((country) => (
+                    {allCountries.map((country) => (
                       <option
                         key={country.slug}
                         value={country.slug}
@@ -441,8 +463,8 @@ export function ExploreHomeView({
         <SmartPlaceSearchFilterBar
           idPrefix="explore"
           filters={smartFilters}
-          countries={MOCK_COUNTRIES}
-          cities={MOCK_CITIES}
+          countries={allCountries}
+          cities={allCities}
           totalCount={collectedPlaces.length}
           filteredCount={filteredPlaces.length}
           priceDataAvailable={priceDataAvailable}
@@ -453,11 +475,11 @@ export function ExploreHomeView({
 
         {filteredPlaces.length > 0 ? (
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            {filteredPlaces.map((place, index) => (
+            {filteredPlaces.slice(0, 12).map((place) => (
               <div key={place.id} className="h-full">
                 <PlaceCard
                   place={place}
-                  aspect={index % 3 === 1 ? 'square' : 'portrait'}
+                  aspect="landscape"
                   onOpenPlace={onOpenPlace}
                   onToggleSave={onToggleSavePlace}
                 />

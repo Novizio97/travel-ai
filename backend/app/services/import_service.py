@@ -588,6 +588,12 @@ def import_places_from_xlsx(
                 resolved_desc = desc or None
                 if category == "Restaurants" and not resolved_food_type and resolved_desc and len(resolved_desc) <= 32:
                     resolved_food_type = resolved_desc
+                # If Excel has Jenis Makanan (food_type) but no separate Penjelasan column, use it honestly as short_description
+                resolved_short_desc = (
+                    resolved_desc[:180]
+                    if resolved_desc
+                    else (resolved_food_type[:180] if resolved_food_type else None)
+                )
 
                 coords = _parse_coordinates(coord_raw, lat_raw, lng_raw)
                 row_saved = _parse_bool_flag(saved_raw)
@@ -606,8 +612,8 @@ def import_places_from_xlsx(
                     "openingHours": opening_hours or None,
                     "priceRange": price_range or None,
                     "reservationRequired": _parse_reservation(res_raw),
-                    "description": resolved_desc,
-                    "shortDescription": resolved_desc[:180] if resolved_desc else None,
+                    "description": resolved_desc or resolved_food_type,
+                    "shortDescription": resolved_short_desc,
                     "sources": sources,
                     "inCollection": True,
                     "isSaved": is_saved,
