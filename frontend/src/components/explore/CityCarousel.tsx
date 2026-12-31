@@ -38,6 +38,7 @@ export function CityCarousel({
       headerAction={headerAction}
       resetKey={resetKey}
       revealSlides
+      showSideScroll
       renderItem={(city, { shouldIgnoreClick }) => (
         <CityCard
           city={city}

@@ -104,6 +104,47 @@ export function HorizontalCardCarousel<T>({
     el.addEventListener('scroll', handleScroll, { passive: true });
     window.addEventListener('resize', syncBoundaries, { passive: true });
 
+    // Translate vertical mouse-wheel scrolling into smooth horizontal side-scroll
+    // while hovered over the carousel, releasing back to page scroll at either edge.
+    let wheelSnapTimer: number | null = null;
+    const handleWheel = (event: WheelEvent) => {
+      if (event.ctrlKey) return;
+      const maxScrollLeft = el.scrollWidth - el.clientWidth;
+      if (maxScrollLeft <= 1) return;
+
+      const absY = Math.abs(event.deltaY);
+      const absX = Math.abs(event.deltaX);
+      if (absY === 0 || absX >= absY) return;
+
+      const delta =
+        event.deltaMode === 1
+          ? event.deltaY * 36
+          : event.deltaMode === 2
+            ? event.deltaY * el.clientWidth * 0.85
+            : event.deltaY;
+
+      const atStart = el.scrollLeft <= 1;
+      const atEnd = el.scrollLeft >= maxScrollLeft - 1;
+      if ((delta < 0 && atStart) || (delta > 0 && atEnd)) {
+        return;
+      }
+
+      event.preventDefault();
+      el.style.scrollSnapType = 'none';
+      el.style.scrollBehavior = 'auto';
+      el.scrollLeft = Math.max(0, Math.min(maxScrollLeft, el.scrollLeft + delta));
+      syncBoundaries();
+
+      if (wheelSnapTimer !== null) {
+        window.clearTimeout(wheelSnapTimer);
+      }
+      wheelSnapTimer = window.setTimeout(() => {
+        el.style.scrollSnapType = '';
+        el.style.scrollBehavior = '';
+      }, 180);
+    };
+    el.addEventListener('wheel', handleWheel, { passive: false });
+
     let resizeObserver: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
       resizeObserver = new ResizeObserver(() => syncBoundaries());
@@ -112,6 +153,10 @@ export function HorizontalCardCarousel<T>({
 
     return () => {
       el.removeEventListener('scroll', handleScroll);
+      el.removeEventListener('wheel', handleWheel);
+      if (wheelSnapTimer !== null) {
+        window.clearTimeout(wheelSnapTimer);
+      }
       window.removeEventListener('resize', syncBoundaries);
       resizeObserver?.disconnect();
     };
