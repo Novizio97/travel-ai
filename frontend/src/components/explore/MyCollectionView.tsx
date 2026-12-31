@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
-import { Download, Plus, Sparkles } from 'lucide-react';
+import { Download, Plus, Sparkles, Upload } from 'lucide-react';
 import { MOCK_CITIES, MOCK_COUNTRIES } from '../../data/mockExploreData';
 import { travelApi } from '../../services/travelApi';
 import type { ExplorePlace } from '../../types/explore';
@@ -24,6 +24,7 @@ interface MyCollectionViewProps {
   onNavigateExplore: () => void;
   onNavigateDiscovery: () => void;
   onOpenAddPlace: () => void;
+  onOpenImportXlsx: (defaultMarkSaved: boolean) => void;
 }
 
 export function MyCollectionView({
@@ -34,6 +35,7 @@ export function MyCollectionView({
   onNavigateExplore,
   onNavigateDiscovery,
   onOpenAddPlace,
+  onOpenImportXlsx,
 }: MyCollectionViewProps) {
   const [filters, setFilters] = useState<SmartPlaceFilterState>(DEFAULT_SMART_FILTER_STATE);
 
@@ -91,6 +93,15 @@ export function MyCollectionView({
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             <span>Add Place</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenImportXlsx(mode === 'saved')}
+            className="inline-flex min-h-[42px] shrink-0 items-center gap-2 rounded-full border border-[#9FD0F6] bg-white/92 px-4 py-2 text-xs font-semibold text-[#17324D] shadow-xs transition-all hover:border-[#3987D8] dark:border-[#E9DED5]/[0.12] dark:bg-[#191316] dark:text-[#E9DED5] whitespace-nowrap"
+          >
+            <Upload className="h-4 w-4" aria-hidden="true" />
+            <span>Import .xlsx</span>
           </button>
 
           <a

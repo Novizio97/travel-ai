@@ -491,3 +491,72 @@ def test_job_crash_recovery_and_backup_restore_on_separate_copy(test_env):
     assert r_info["integrity"] == "ok"
     assert r_info["testedInTempCopy"] is True
     assert r_info["tablesCount"] >= 15
+
+
+def test_import_xlsx_saved_places_idempotent_and_validation(test_env):
+    from openpyxl import Workbook
+
+    client, _, _, _ = test_env
+    assert _login(client).status_code == 200
+
+    wb = Workbook()
+    ws = wb.active
+    ws.append(
+        [
+            "Nama Tempat",
+            "Negara/Wilayah",
+            "City",
+            "Daerah",
+            "Kategori",
+            "Jenis Makanan",
+            "Jam Buka",
+            "Kisaran Harga",
+            "Tautan Sumber",
+        ]
+    )
+    ws.append(
+        [
+            "Synthetic Ichiran Tenjin",
+            "Japan",
+            "Fukuoka",
+            "Tenjin",
+            "Restaurants",
+            "Tonkotsu Ramen",
+            "10:00-22:00",
+            "¥1,200",
+            "https://example.org/ichiran-tenjin",
+        ]
+    )
+    # Incomplete row (missing city) must be skipped cleanly, never guessed
+    ws.append(["Synthetic Missing City Spot", "Japan", "", "", "Cafes", "", "", "", ""])
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    xlsx_bytes = buf.getvalue()
+
+    # First import with markSaved=true
+    r1 = client.post(
+        "/api/places/import-xlsx",
+        files={"file": ("saved_places.xlsx", xlsx_bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        data={"markSaved": "true"},
+    )
+    assert r1.status_code == 200
+    body1 = r1.json()
+    assert body1["createdCount"] == 1
+    assert body1["skippedCount"] == 1
+    assert "cityName" in body1["skippedRows"][0]["reason"]
+
+    # Verify imported place is saved in SQLite
+    saved_places = client.get("/api/places?savedOnly=true").json()["places"]
+    assert any(p["name"] == "Synthetic Ichiran Tenjin" and p["isSaved"] for p in saved_places)
+
+    # Re-importing exact same .xlsx is idempotent (merges instead of duplicating)
+    r2 = client.post(
+        "/api/places/import-xlsx",
+        files={"file": ("saved_places.xlsx", xlsx_bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        data={"markSaved": "true"},
+    )
+    assert r2.status_code == 200
+    assert r2.json()["createdCount"] == 0
+    assert r2.json()["mergedCount"] == 1
+

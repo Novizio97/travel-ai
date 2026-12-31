@@ -4,6 +4,7 @@ import { AiDiscoveryView } from './components/explore/AiDiscoveryView';
 import { CityDetailView } from './components/explore/CityDetailView';
 import { ExploreHomeView } from './components/explore/ExploreHomeView';
 import { ExploreNavbar } from './components/explore/ExploreNavbar';
+import { ImportXlsxModal } from './components/explore/ImportXlsxModal';
 import { IntegrationDrawer } from './components/explore/IntegrationDrawer';
 import { KnowledgeReviewView } from './components/explore/KnowledgeReviewView';
 import { MyCollectionView } from './components/explore/MyCollectionView';
@@ -54,6 +55,10 @@ export function App() {
     category: null,
   });
   const [integrationOpen, setIntegrationOpen] = useState(false);
+  const [importModalState, setImportModalState] = useState<{ open: boolean; markSaved: boolean }>({
+    open: false,
+    markSaved: true,
+  });
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingPlace, setEditingPlace] = useState<ExplorePlace | null>(null);
   const [deletingPlace, setDeletingPlace] = useState<ExplorePlace | null>(null);
@@ -445,6 +450,9 @@ export function App() {
                 setEditingPlace(null);
                 setEditorOpen(true);
               }}
+              onOpenImportXlsx={(defaultMarkSaved) =>
+                setImportModalState({ open: true, markSaved: defaultMarkSaved })
+              }
             />
           )}
 
@@ -534,6 +542,19 @@ export function App() {
         place={deletingPlace}
         onClose={() => setDeletingPlace(null)}
         onConfirmDelete={handleConfirmDeletePlace}
+      />
+
+      <ImportXlsxModal
+        key={importModalState.open ? `open-${importModalState.markSaved}` : 'closed'}
+        isOpen={importModalState.open}
+        defaultMarkSaved={importModalState.markSaved}
+        onClose={() => setImportModalState((prev) => ({ ...prev, open: false }))}
+        onImported={async (summary) => {
+          await loadWorkspaceData();
+          setToastMessage(
+            `Import .xlsx selesai: ${summary.createdCount} baru, ${summary.mergedCount} digabung, ${summary.skippedCount} dilewati.`,
+          );
+        }}
       />
     </div>
   );

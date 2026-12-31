@@ -9,6 +9,18 @@ import type {
   TripRecord,
 } from '../types/explore';
 
+export interface ImportXlsxResult {
+  ok: boolean;
+  totalRows: number;
+  createdCount: number;
+  mergedCount: number;
+  reviewCount: number;
+  skippedCount: number;
+  skippedRows: Array<{ row: number; name: string; reason: string }>;
+  importedPlaceIds: string[];
+  detectedColumns: string[];
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -299,6 +311,20 @@ export const travelApi = {
   },
 
   exportExcelUrl: '/api/export/places.xlsx',
+  importPlacesXlsx: (
+    file: File,
+    opts?: { markSaved?: boolean; defaultCountry?: string; defaultCity?: string },
+  ) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('markSaved', String(Boolean(opts?.markSaved)));
+    if (opts?.defaultCountry) fd.append('defaultCountry', opts.defaultCountry);
+    if (opts?.defaultCity) fd.append('defaultCity', opts.defaultCity);
+    return apiFetch<ImportXlsxResult>('/api/places/import-xlsx', {
+      method: 'POST',
+      body: fd,
+    });
+  },
 };
 
 export async function pollJobUntilDone(

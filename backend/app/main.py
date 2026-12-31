@@ -23,6 +23,7 @@ from app.auth import (
 from app.config import Settings, get_settings
 from app.db.database import get_conn, new_id, run_migrations
 from app.services.export_service import export_places_xlsx_bytes
+from app.services.import_service import import_places_from_xlsx
 from app.services.knowledge_service import (
     create_knowledge_item,
     decide_knowledge_item,
@@ -836,6 +837,34 @@ def create_app(custom_settings: Settings | None = None, *, start_workers: bool =
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             headers={"Content-Disposition": 'attachment; filename="travel-ai-places.xlsx"'},
         )
+
+    @app.post("/api/places/import-xlsx")
+    async def api_import_places_xlsx(
+        file: UploadFile = File(...),
+        markSaved: bool = Form(default=False),
+        defaultCountry: str = Form(default=""),
+        defaultCity: str = Form(default=""),
+        session: dict[str, Any] = Depends(_require_auth),
+    ):
+        fname = (file.filename or "").lower()
+        if not fname.endswith(".xlsx"):
+            raise HTTPException(status_code=400, detail="Hanya berkas Excel (.xlsx) yang didukung.")
+        data = await file.read()
+        if len(data) > 15 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Ukuran berkas .xlsx maksimal 15 MB.")
+        try:
+            with get_conn(settings.db_path) as conn:
+                return import_places_from_xlsx(
+                    conn,
+                    data,
+                    mark_saved=markSaved,
+                    default_country=defaultCountry,
+                    default_city=defaultCity,
+                    actor_label=session["actorLabel"],
+                    actor_source=session["actorSource"],
+                )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
 
     # ---------- Single-Origin React SPA Static Serving ----------
     dist_dir = Path(settings.frontend_dist_dir)
