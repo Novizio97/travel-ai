@@ -486,17 +486,24 @@ class SerialJobWorker:
                 "elapsedMs": 0,
             }
 
-        combined = "\n".join(
-            p
-            for p in [
-                f"Pesan pengguna: {raw_text}" if raw_text else "",
-                f"URL: {url}" if url else "",
-                f"Judul publik: {meta.get('title')}" if meta.get("title") else "",
-                f"Deskripsi publik: {meta.get('description')}" if meta.get("description") else "",
-                f"Cuplikan teks: {meta.get('textExcerpt')}" if meta.get("textExcerpt") else "",
-            ]
-            if p
-        )
+        # Deduplicate title/description/textExcerpt to keep prompt tokens compact for ROG Ally RAM
+        desc_text = (meta.get("description") or "").strip()
+        excerpt_text = (meta.get("textExcerpt") or "").strip()
+        title_text = (meta.get("title") or "").strip()
+        combined_parts: list[str] = []
+        if raw_text:
+            combined_parts.append(f"Pesan pengguna: {raw_text}")
+        if url:
+            combined_parts.append(f"URL: {meta.get('canonicalUrl') or url}")
+        if meta.get("author"):
+            combined_parts.append(f"Kreator: {meta['author']}")
+        if title_text and title_text not in desc_text:
+            combined_parts.append(f"Judul publik: {title_text}")
+        if desc_text:
+            combined_parts.append(f"Caption publik: {desc_text[:900]}")
+        elif excerpt_text:
+            combined_parts.append(f"Cuplikan teks: {excerpt_text[:900]}")
+        combined = "\n".join(combined_parts)
 
         system_prompt = (
             "Kamu adalah extractor terstruktur Travel AI (Qwen3.5 4B). "

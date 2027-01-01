@@ -39,8 +39,13 @@ async def fetch_public_url_metadata(url: str, settings: Settings) -> dict[str, A
 
     platform = detect_platform(url)
     restricted = is_restricted_media_platform(url)
+    is_tiktok_url = "tiktok.com" in url.lower()
     headers = {
-        "User-Agent": settings.web_user_agent,
+        "User-Agent": (
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+            if is_tiktok_url
+            else settings.web_user_agent
+        ),
         "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
         "Accept-Language": "id,en-US;q=0.9,en;q=0.8",
     }
@@ -64,33 +69,47 @@ async def fetch_public_url_metadata(url: str, settings: Settings) -> dict[str, A
                 }
 
             # For TikTok, call official public oEmbed AFTER following vt.tiktok.com redirect
+            # Note: TikTok oEmbed requires the www.tiktok.com host (returns 400 without www.)
             oembed_data: dict[str, Any] = {}
+            tiktok_ssr: dict[str, Any] = {}
             if "tiktok.com" in final_url.lower():
+                oembed_url = final_url.split("?")[0]
                 try:
                     oe = await client.get(
                         "https://www.tiktok.com/oembed",
-                        params={"url": canon_final or final_url},
-                        headers=headers,
+                        params={"url": oembed_url},
+                        headers={"User-Agent": settings.web_user_agent},
                     )
                     if oe.status_code == 200:
                         oembed_data = oe.json()
                 except Exception:
                     pass
 
-            html = resp.text[:250_000]
+            html = resp.text[:900_000]
             soup = BeautifulSoup(html, "html.parser")
+
+            if "tiktok.com" in final_url.lower():
+                tiktok_ssr = _extract_tiktok_public_ssr(soup)
+
             raw_title = (
                 oembed_data.get("title")
+                or tiktok_ssr.get("title")
                 or _meta(soup, "og:title")
                 or (soup.title.string.strip() if soup.title and soup.title.string else "")
             )
             title = "" if raw_title.strip().lower() in ("tiktok - make your day", "instagram", "login • instagram") else raw_title
             description = (
-                _meta(soup, "og:description")
+                tiktok_ssr.get("description")
+                or _meta(soup, "og:description")
                 or _meta(soup, "description")
                 or ""
             )
-            author = oembed_data.get("author_name") or _meta(soup, "author") or ""
+            author = (
+                oembed_data.get("author_name")
+                or tiktok_ssr.get("author")
+                or _meta(soup, "author")
+                or ""
+            )
             if not author and "tiktok.com/@" in final_url.lower():
                 m_author = re.search(r"tiktok\.com/@([A-Za-z0-9._-]+)", final_url, re.IGNORECASE)
                 if m_author:
@@ -98,8 +117,8 @@ async def fetch_public_url_metadata(url: str, settings: Settings) -> dict[str, A
 
             # Detect login/captcha wall or empty shell honestly without trying to bypass.
             # Note: Public Instagram/TikTok pages include "log in" footer copy in HTML even when
-            # og:title / og:description already contain the full public caption.
-            lower_html = html.lower()
+            # og:title / og:description or public SSR metadata already contain the full public caption.
+            lower_html = html[:250_000].lower()
             has_public_caption = bool((title and len(title) > 12) or (description and len(description) > 20))
             blocked_wall = (
                 not has_public_caption
@@ -118,7 +137,7 @@ async def fetch_public_url_metadata(url: str, settings: Settings) -> dict[str, A
                 )
             )
 
-            snippet_parts = [p for p in [title, description] if p]
+            snippet_parts = [p for p in [title, description, tiktok_ssr.get("poiText"), tiktok_ssr.get("stickersText")] if p]
             if not restricted and not blocked_wall:
                 for p_tag in soup.find_all("p")[:6]:
                     txt = re.sub(r"\s+", " ", p_tag.get_text(" ", strip=True))
@@ -164,6 +183,54 @@ async def fetch_public_url_metadata(url: str, settings: Settings) -> dict[str, A
             "error": f"Gagal membaca metadata publik: {type(exc).__name__}",
             "honestyNote": "Tidak dapat mengambil metadata publik URL tersebut saat ini.",
         }
+
+
+def _extract_tiktok_public_ssr(soup: BeautifulSoup) -> dict[str, Any]:
+    """Read public SSR metadata (caption, author, POI tag, text stickers) from TikTok HTML without downloading video."""
+    sc = soup.find("script", id="__UNIVERSAL_DATA_FOR_REHYDRATION__")
+    if not sc or not sc.string:
+        return {}
+    try:
+        data = json.loads(sc.string)
+        scope = data.get("__DEFAULT_SCOPE__") or {}
+        detail = scope.get("webapp.video-detail") or {}
+        item = (detail.get("itemInfo") or {}).get("itemStruct") or {}
+        if not item:
+            return {}
+
+        desc = str(item.get("desc") or "").strip()
+        author_obj = item.get("author") or {}
+        uid = str(author_obj.get("uniqueId") or "").strip()
+        nick = str(author_obj.get("nickname") or "").strip()
+        author = f"@{uid} ({nick})" if uid and nick else (f"@{uid}" if uid else nick)
+
+        poi = item.get("poi") or {}
+        poi_parts = [
+            str(poi.get(k) or "").strip()
+            for k in ("name", "address", "city", "country")
+            if poi.get(k)
+        ]
+        poi_text = f"Lokasi tertag TikTok: {', '.join(poi_parts)}" if poi_parts else ""
+
+        stickers: list[str] = []
+        for st in item.get("stickersOnItem") or []:
+            if isinstance(st, dict):
+                for txt in st.get("stickerText") or []:
+                    clean = str(txt).strip()
+                    if clean and clean not in stickers:
+                        stickers.append(clean)
+        stickers_text = f"Teks stiker publik: {' | '.join(stickers[:6])}" if stickers else ""
+
+        title_line = desc.splitlines()[0][:180] if desc else (poi_parts[0] if poi_parts else "")
+        return {
+            "title": title_line,
+            "description": desc,
+            "author": author,
+            "poiText": poi_text,
+            "stickersText": stickers_text,
+        }
+    except Exception:
+        return {}
 
 
 def _meta(soup: BeautifulSoup, name: str) -> str:

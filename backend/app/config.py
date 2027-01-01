@@ -45,8 +45,8 @@ class Settings(BaseSettings):
     ollama_num_ctx_4b: int = 2048
     ollama_num_ctx_9b: int = 2048
     ollama_num_predict: int = 768
-    ollama_keep_alive: str = "60s"
-    ollama_timeout_seconds: int = 150
+    ollama_keep_alive: str = "5m"
+    ollama_timeout_seconds: int = 180
     ollama_9b_min_avail_ram_mb: int = 7600
 
     whisper_enabled: bool = True
