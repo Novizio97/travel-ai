@@ -7,19 +7,22 @@ import {
   ChevronRight,
   Clock,
   ExternalLink,
+  Footprints,
   Hotel,
   Lock,
   MapPin,
+  Navigation,
   Plus,
   RefreshCw,
   Sparkles,
+  TrainFront,
   Trash2,
   Unlock,
   Users,
   X,
 } from 'lucide-react';
 import { pollJobUntilDone, travelApi } from '../../services/travelApi';
-import type { ExplorePlace, TripDay, TripRecord } from '../../types/explore';
+import type { ExplorePlace, ItineraryStop, TripDay, TripRecord } from '../../types/explore';
 
 interface TripsWorkspaceViewProps {
   places: ExplorePlace[];
@@ -55,6 +58,70 @@ function formatShortDate(iso: string): string {
 function formatFullDate(iso: string): string {
   const dt = parseIsoDateLocal(iso);
   return `${WEEKDAY_FULL[dt.getDay()]}, ${dt.getDate()} ${MONTH_SHORT[dt.getMonth()]} ${dt.getFullYear()}`;
+}
+
+function stopToMapQuery(stop: ItineraryStop): string {
+  if (stop.coordinates) {
+    return `${stop.coordinates.lat},${stop.coordinates.lng}`;
+  }
+  return [stop.placeName, stop.placeDistrict, stop.placeCity, stop.placeCountry]
+    .filter(Boolean)
+    .join(', ');
+}
+
+function buildDirectionsUrl(
+  originQuery: string,
+  destQuery: string,
+  mode: 'transit' | 'walking',
+): string {
+  return `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(originQuery)}&destination=${encodeURIComponent(destQuery)}&travelmode=${mode}`;
+}
+
+function buildFullDayDirectionsUrl(
+  stops: ItineraryStop[],
+  hotelOrigin: string | null,
+  mode: 'transit' | 'walking',
+): string | null {
+  if (stops.length === 0) return null;
+  const points = [
+    ...(hotelOrigin ? [hotelOrigin] : []),
+    ...stops.map((s) => stopToMapQuery(s)),
+  ];
+  if (points.length === 1) {
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(points[0])}`;
+  }
+  const origin = points[0];
+  const destination = points[points.length - 1];
+  const waypoints = points.slice(1, -1);
+  const wpParam =
+    waypoints.length > 0 ? `&waypoints=${encodeURIComponent(waypoints.join('|'))}` : '';
+  return `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}${wpParam}&travelmode=${mode}`;
+}
+
+function buildEmbeddedRouteUrl(
+  originQuery: string | null,
+  destQuery: string | null,
+  fallbackLabel: string,
+  mode: 'transit' | 'walking',
+): string {
+  if (originQuery && destQuery) {
+    const dirflg = mode === 'transit' ? 'r' : 'w';
+    return `https://maps.google.com/maps?saddr=${encodeURIComponent(originQuery)}&daddr=${encodeURIComponent(destQuery)}&dirflg=${dirflg}&output=embed`;
+  }
+  const q = destQuery || originQuery || fallbackLabel;
+  return `https://maps.google.com/maps?q=${encodeURIComponent(q)}&z=13&output=embed`;
+}
+
+function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const R = 6371;
+  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
+  const s1 = Math.sin(dLat / 2);
+  const s2 = Math.sin(dLng / 2);
+  const val =
+    s1 * s1 +
+    Math.cos((a.lat * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180) * s2 * s2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(val)));
 }
 
 interface CalendarWeekCell {
@@ -128,6 +195,9 @@ export function TripsWorkspaceView({
   const [trips, setTrips] = useState<TripRecord[]>([]);
   const [selectedTripId, setSelectedTripId] = useState<string | null>(null);
   const [activeWeekIndex, setActiveWeekIndex] = useState(0);
+  const [routeDayNumber, setRouteDayNumber] = useState(1);
+  const [routeTravelMode, setRouteTravelMode] = useState<'transit' | 'walking'>('transit');
+  const [selectedSegmentIdx, setSelectedSegmentIdx] = useState(0);
   const [openDayNumber, setOpenDayNumber] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [showNewForm, setShowNewForm] = useState(false);
@@ -211,9 +281,15 @@ export function TripsWorkspaceView({
 
   useEffect(() => {
     setActiveWeekIndex(0);
+    setRouteDayNumber(1);
+    setSelectedSegmentIdx(0);
     setOpenDayNumber(null);
     setShowManualAdd(false);
   }, [activeTrip?.id]);
+
+  useEffect(() => {
+    setSelectedSegmentIdx(0);
+  }, [routeDayNumber]);
 
   useEffect(() => {
     setShowManualAdd(false);
@@ -245,6 +321,77 @@ export function TripsWorkspaceView({
         : null,
     [activeTrip, openDayNumber],
   );
+
+  const routeDay = useMemo(
+    () =>
+      activeTrip
+        ? activeTrip.days.find((d) => d.dayNumber === routeDayNumber) ?? activeTrip.days[0] ?? null
+        : null,
+    [activeTrip, routeDayNumber],
+  );
+
+  const routeSegments = useMemo(() => {
+    if (!activeTrip || !routeDay || routeDay.items.length === 0) return [];
+    const dayCity = routeDay.dayCity || activeTripCities[0] || activeTrip.cityName;
+    const hotelQuery = activeTrip.hotelName
+      ? `${activeTrip.hotelName}, ${dayCity}, ${activeTrip.countryName}`
+      : null;
+
+    const segs: Array<{
+      index: number;
+      fromLabel: string;
+      toLabel: string;
+      originQuery: string;
+      destQuery: string;
+      timeRange: string;
+      distanceNote: string;
+      transitUrl: string;
+      walkingUrl: string;
+      stop: ItineraryStop;
+    }> = [];
+
+    routeDay.items.forEach((stop, idx) => {
+      const destQuery = stopToMapQuery(stop);
+      if (idx === 0 && hotelQuery) {
+        segs.push({
+          index: segs.length,
+          fromLabel: `Hotel: ${activeTrip.hotelName}`,
+          toLabel: `1. ${stop.placeName}`,
+          originQuery: hotelQuery,
+          destQuery,
+          timeRange: `Tiba ${stop.startTime}`,
+          distanceNote: 'Cek rute kereta / jalan dari hotel di peta',
+          transitUrl: buildDirectionsUrl(hotelQuery, destQuery, 'transit'),
+          walkingUrl: buildDirectionsUrl(hotelQuery, destQuery, 'walking'),
+          stop,
+        });
+      } else if (idx > 0) {
+        const prev = routeDay.items[idx - 1];
+        const originQuery = stopToMapQuery(prev);
+        let distanceNote = 'Buka rute untuk estimasi kereta & jalan kaki';
+        if (prev.coordinates && stop.coordinates) {
+          const km = haversineKm(prev.coordinates, stop.coordinates);
+          const walkMin = Math.max(2, Math.round((km * 1.25 / 4.5) * 60));
+          const transitMin = Math.max(4, Math.round(km * 2.8 + 5));
+          distanceNote = `~${km.toFixed(1)} km · est. 🚆 ${transitMin} mnt / 🚶 ${walkMin} mnt`;
+        }
+        segs.push({
+          index: segs.length,
+          fromLabel: `${idx}. ${prev.placeName}`,
+          toLabel: `${idx + 1}. ${stop.placeName}`,
+          originQuery,
+          destQuery,
+          timeRange: `${prev.endTime} → ${stop.startTime}`,
+          distanceNote,
+          transitUrl: buildDirectionsUrl(originQuery, destQuery, 'transit'),
+          walkingUrl: buildDirectionsUrl(originQuery, destQuery, 'walking'),
+          stop,
+        });
+      }
+    });
+
+    return segs;
+  }, [activeTrip, routeDay, activeTripCities]);
 
   const totalScheduledStops = useMemo(() => {
     if (!activeTrip) return 0;
@@ -947,18 +1094,55 @@ export function TripsWorkspaceView({
                               {item.notes && <p>• Catatan: {item.notes}</p>}
                             </div>
 
-                            {item.routeUrl && (
-                              <a
-                                href={item.routeUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="mt-2.5 inline-flex items-center gap-1.5 text-xs font-semibold text-[#2463A6] hover:underline dark:text-[#C48650]"
-                              >
-                                <MapPin className="h-3.5 w-3.5" />
-                                <span>Buka Rute Segmen di Google Maps</span>
-                                <ExternalLink className="h-3 w-3" />
-                              </a>
-                            )}
+                            <div className="mt-2.5 flex flex-wrap items-center gap-3 text-xs">
+                              {(() => {
+                                const prevStop = idx > 0 ? openDay.items[idx - 1] : null;
+                                const originQ = prevStop
+                                  ? stopToMapQuery(prevStop)
+                                  : activeTrip.hotelName
+                                    ? `${activeTrip.hotelName}, ${dayCity}, ${activeTrip.countryName}`
+                                    : null;
+                                const destQ = stopToMapQuery(item);
+                                if (originQ) {
+                                  return (
+                                    <>
+                                      <a
+                                        href={buildDirectionsUrl(originQ, destQ, 'transit')}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1 font-semibold text-[#2463A6] hover:underline dark:text-[#C48650]"
+                                      >
+                                        <TrainFront className="h-3.5 w-3.5" />
+                                        <span>Rute Kereta</span>
+                                        <ExternalLink className="h-3 w-3" />
+                                      </a>
+                                      <a
+                                        href={buildDirectionsUrl(originQ, destQ, 'walking')}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1 font-semibold text-[#355370] hover:underline dark:text-[#B4A49B]"
+                                      >
+                                        <Footprints className="h-3.5 w-3.5" />
+                                        <span>Rute Jalan Kaki</span>
+                                        <ExternalLink className="h-3 w-3" />
+                                      </a>
+                                    </>
+                                  );
+                                }
+                                return item.routeUrl ? (
+                                  <a
+                                    href={item.routeUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 font-semibold text-[#2463A6] hover:underline dark:text-[#C48650]"
+                                  >
+                                    <MapPin className="h-3.5 w-3.5" />
+                                    <span>Buka Lokasi di Google Maps</span>
+                                    <ExternalLink className="h-3 w-3" />
+                                  </a>
+                                ) : null;
+                              })()}
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -1199,7 +1383,10 @@ export function TripsWorkspaceView({
                         <button
                           key={cell.isoDate}
                           type="button"
-                          onClick={() => setOpenDayNumber(td.dayNumber)}
+                          onClick={() => {
+                            setRouteDayNumber(td.dayNumber);
+                            setOpenDayNumber(td.dayNumber);
+                          }}
                           className="group flex min-h-[168px] flex-col justify-between rounded-2xl border border-[#9FD0F6] bg-[#F4FAFF] p-3.5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-[#2463A6] hover:bg-white hover:shadow-[0_12px_26px_rgba(36,99,166,0.16)] dark:border-[#C48650]/30 dark:bg-[#1E1418] dark:hover:border-[#C48650] dark:hover:bg-[#26161B]"
                         >
                           <div className="space-y-2">
@@ -1253,6 +1440,239 @@ export function TripsWorkspaceView({
                       );
                     })}
                   </div>
+                </section>
+              )}
+
+              {/* Daily Route Map & Step-by-Step Train / Walking Flow */}
+              {routeDay && (
+                <section className="rounded-3xl border border-[#B8E0FA] bg-white/94 p-5 shadow-xs dark:border-[#E9DED5]/[0.10] dark:bg-[#191316]/94 sm:p-6">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D4ECFC] pb-4 dark:border-[#E9DED5]/[0.08]">
+                    <div>
+                      <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-[#2463A6] dark:text-[#C48650]">
+                        <Navigation className="h-3.5 w-3.5" />
+                        <span>Peta &amp; Alur Rute Harian</span>
+                      </div>
+                      <h2 className="mt-0.5 font-serif text-xl font-semibold text-[#17324D] dark:text-[#E9DED5]">
+                        Rute Hari {routeDay.dayNumber} ·{' '}
+                        {routeDay.dayCity || activeTripCities[0] || activeTrip.cityName}
+                      </h2>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {/* Transport mode toggle: Train/Transit vs Walking */}
+                      <div className="inline-flex rounded-full border border-[#B8E0FA] bg-[#F1F8FF] p-0.5 text-xs dark:border-[#E9DED5]/[0.12] dark:bg-[#120E12]">
+                        <button
+                          type="button"
+                          onClick={() => setRouteTravelMode('transit')}
+                          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-semibold transition-colors ${
+                            routeTravelMode === 'transit'
+                              ? 'bg-[#2463A6] text-white dark:bg-[#682A30] dark:text-[#E9DED5]'
+                              : 'text-[#4B6B8A] dark:text-[#A6978E]'
+                          }`}
+                        >
+                          <TrainFront className="h-3.5 w-3.5" />
+                          <span>Kereta / Transit</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRouteTravelMode('walking')}
+                          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-semibold transition-colors ${
+                            routeTravelMode === 'walking'
+                              ? 'bg-[#2463A6] text-white dark:bg-[#682A30] dark:text-[#E9DED5]'
+                              : 'text-[#4B6B8A] dark:text-[#A6978E]'
+                          }`}
+                        >
+                          <Footprints className="h-3.5 w-3.5" />
+                          <span>Jalan Kaki</span>
+                        </button>
+                      </div>
+
+                      {(() => {
+                        const dayCity =
+                          routeDay.dayCity || activeTripCities[0] || activeTrip.cityName;
+                        const hotelOrigin = activeTrip.hotelName
+                          ? `${activeTrip.hotelName}, ${dayCity}, ${activeTrip.countryName}`
+                          : null;
+                        const fullUrl = buildFullDayDirectionsUrl(
+                          routeDay.items,
+                          hotelOrigin,
+                          routeTravelMode,
+                        );
+                        return fullUrl ? (
+                          <a
+                            href={fullUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-full bg-[#2463A6] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1D538E] dark:bg-[#682A30] dark:text-[#E9DED5] dark:hover:bg-[#7D343A]"
+                          >
+                            <span>Buka Full Rute di Maps</span>
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        ) : null;
+                      })()}
+                    </div>
+                  </div>
+
+                  {/* Quick Day Switcher Pills for Route Preview */}
+                  <div className="mt-4 flex flex-wrap items-center gap-1.5">
+                    {activeTrip.days.map((d) => (
+                      <button
+                        key={d.id}
+                        type="button"
+                        onClick={() => setRouteDayNumber(d.dayNumber)}
+                        className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                          d.dayNumber === routeDay.dayNumber
+                            ? 'bg-[#2463A6] text-white dark:bg-[#682A30] dark:text-[#E9DED5]'
+                            : 'border border-[#B8E0FA] bg-white text-[#4B6B8A] hover:border-[#3987D8] dark:border-[#E9DED5]/[0.1] dark:bg-[#120E12] dark:text-[#A6978E]'
+                        }`}
+                      >
+                        Hari {d.dayNumber} · {d.dayCity || activeTrip.cityName} ({d.items.length})
+                      </button>
+                    ))}
+                  </div>
+
+                  {routeDay.items.length === 0 ? (
+                    <div className="mt-4 rounded-2xl border border-dashed border-[#9FD0F6] p-8 text-center dark:border-[#E9DED5]/[0.12]">
+                      <p className="text-sm font-medium text-[#17324D] dark:text-[#E9DED5]">
+                        Belum ada titik rute di Hari {routeDay.dayNumber}
+                      </p>
+                      <p className="mt-1 text-xs text-[#58738D] dark:text-[#A6978E]">
+                        Klik kartu Hari {routeDay.dayNumber} di kalender atas lalu pilih &ldquo;Auto-Plan&rdquo; atau &ldquo;Tambah Tempat&rdquo; untuk membangun rute peta.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-12">
+                      {/* Left: Step-by-step Dari -> Ke Flow */}
+                      <div className="space-y-2.5 lg:col-span-5">
+                        <p className="text-[11px] font-medium text-[#58738D] dark:text-[#A6978E]">
+                          Klik segmen perjalanan di bawah untuk melihat jalur{' '}
+                          {routeTravelMode === 'transit' ? 'kereta/transit' : 'jalan kaki'} di peta:
+                        </p>
+
+                        {routeSegments.length > 0 ? (
+                          <div className="space-y-2.5">
+                            {routeSegments.map((seg) => {
+                              const isActive = seg.index === selectedSegmentIdx;
+                              return (
+                                <div
+                                  key={`${seg.index}-${seg.toLabel}`}
+                                  onClick={() => setSelectedSegmentIdx(seg.index)}
+                                  role="button"
+                                  tabIndex={0}
+                                  onKeyDown={(e) =>
+                                    e.key === 'Enter' && setSelectedSegmentIdx(seg.index)
+                                  }
+                                  className={`cursor-pointer rounded-2xl border p-3.5 transition-all ${
+                                    isActive
+                                      ? 'border-[#2463A6] bg-[#E5F4FF]/90 shadow-xs dark:border-[#C48650] dark:bg-[#261419]/95'
+                                      : 'border-[#D4ECFC] bg-[#F8FCFF] hover:border-[#3987D8] dark:border-[#E9DED5]/[0.08] dark:bg-[#140F13]'
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                                    <span className="font-mono font-semibold text-[#2463A6] dark:text-[#C48650]">
+                                      Segmen {seg.index + 1} · {seg.timeRange}
+                                    </span>
+                                  </div>
+                                  <p className="mt-1 text-xs font-semibold text-[#17324D] dark:text-[#E9DED5]">
+                                    {seg.fromLabel}{' '}
+                                    <span className="text-[#3987D8] dark:text-[#C48650]">→</span>{' '}
+                                    {seg.toLabel}
+                                  </p>
+                                  <p className="mt-1 text-[11px] text-[#4B6B8A] dark:text-[#B4A49B]">
+                                    {seg.distanceNote}
+                                  </p>
+                                  <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px]">
+                                    <a
+                                      href={seg.transitUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="inline-flex items-center gap-1 font-semibold text-[#2463A6] hover:underline dark:text-[#C48650]"
+                                    >
+                                      <TrainFront className="h-3 w-3" />
+                                      <span>Kereta</span>
+                                    </a>
+                                    <a
+                                      href={seg.walkingUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="inline-flex items-center gap-1 font-semibold text-[#355370] hover:underline dark:text-[#B4A49B]"
+                                    >
+                                      <Footprints className="h-3 w-3" />
+                                      <span>Jalan Kaki</span>
+                                    </a>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setOpenDayNumber(routeDay.dayNumber);
+                                      }}
+                                      className="ml-auto text-[11px] font-medium text-[#58738D] hover:text-[#17324D] dark:text-[#A6978E]"
+                                    >
+                                      Edit jadwal →
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <div className="rounded-2xl border border-[#D4ECFC] bg-[#F8FCFF] p-4 text-xs dark:border-[#E9DED5]/[0.08] dark:bg-[#140F13]">
+                            <p className="font-semibold text-[#17324D] dark:text-[#E9DED5]">
+                              1. {routeDay.items[0].placeName}
+                            </p>
+                            <p className="mt-1 text-[11px] text-[#58738D] dark:text-[#A6978E]">
+                              Tambahkan 1 tempat lagi atau isi Hotel untuk melihat rute antar-titik.
+                            </p>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Right: Interactive Embedded Route Map */}
+                      <div className="flex flex-col justify-between lg:col-span-7">
+                        {(() => {
+                          const activeSeg =
+                            routeSegments[selectedSegmentIdx] ?? routeSegments[0] ?? null;
+                          const dayCity =
+                            routeDay.dayCity || activeTripCities[0] || activeTrip.cityName;
+                          const embedUrl = buildEmbeddedRouteUrl(
+                            activeSeg ? activeSeg.originQuery : null,
+                            activeSeg
+                              ? activeSeg.destQuery
+                              : stopToMapQuery(routeDay.items[0]),
+                            `${dayCity}, ${activeTrip.countryName}`,
+                            routeTravelMode,
+                          );
+
+                          return (
+                            <div className="overflow-hidden rounded-2xl border border-[#B8E0FA] bg-[#F1F8FF] dark:border-[#E9DED5]/[0.10] dark:bg-[#120E12]">
+                              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D4ECFC] bg-white/90 px-4 py-2.5 text-xs dark:border-[#E9DED5]/[0.08] dark:bg-[#140F13]">
+                                <span className="font-medium text-[#17324D] dark:text-[#E9DED5]">
+                                  {activeSeg
+                                    ? `${activeSeg.fromLabel} → ${activeSeg.toLabel}`
+                                    : routeDay.items[0].placeName}
+                                </span>
+                                <span className="rounded-full bg-[#E5F4FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#2463A6] dark:bg-[#261419] dark:text-[#C48650]">
+                                  {routeTravelMode === 'transit'
+                                    ? '🚆 Mode Kereta / Transit'
+                                    : '🚶 Mode Jalan Kaki'}
+                                </span>
+                              </div>
+                              <iframe
+                                key={embedUrl}
+                                title={`Peta rute Hari ${routeDay.dayNumber}`}
+                                src={embedUrl}
+                                loading="lazy"
+                                referrerPolicy="no-referrer-when-downgrade"
+                                className="h-[360px] w-full border-0 sm:h-[400px]"
+                              />
+                            </div>
+                          );
+                        })()}
+                      </div>
+                    </div>
+                  )}
                 </section>
               )}
             </div>
