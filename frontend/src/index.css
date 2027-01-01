@@ -243,22 +243,27 @@
   animation: matsuriLanternLowerDrift 44s ease-in-out infinite;
 }
 
-/* Reusable Scroll Reveal Motion (550-700ms smooth editorial deceleration) */
+/* Reusable Bidirectional Scroll Reveal Motion (smooth enter & exit on scroll up/down) */
 .scroll-reveal {
   transition-property: opacity, transform;
-  transition-duration: 620ms;
+  transition-duration: 560ms;
   transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
 }
 
 .scroll-reveal-pending {
   opacity: 0;
-  transform: translate3d(0, 22px, 0);
-  will-change: opacity, transform;
+  transform: translate3d(0, 26px, 0) scale(0.985);
+}
+
+.scroll-reveal-above {
+  opacity: 0;
+  transform: translate3d(0, -22px, 0) scale(0.985);
 }
 
 .scroll-reveal-visible {
   opacity: 1;
-  transform: translate3d(0, 0, 0);
+  transform: translate3d(0, 0, 0) scale(1);
 }
 
 /* Short, snappy Page Route Transitions (240ms) */

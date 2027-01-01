@@ -401,32 +401,34 @@ export function ExploreHomeView({
         aria-labelledby="heading-popular-cities"
         className="min-w-0 border-t border-[#B8E0FA]/90 pt-12 dark:border-[#E9DED5]/[0.08]"
       >
-        <CityCarousel
-          cities={displayedCities}
-          eyebrow={
-            selectedCountry
-              ? `Cities in ${selectedCountry.name}`
-              : 'Design Examples · Click any city to explore'
-          }
-          heading={
-            selectedCountry ? `Destinations in ${selectedCountry.name}` : 'Popular Cities'
-          }
-          resetKey={selectedCountrySlug ?? 'popular'}
-          getCollectedCount={(citySlug) => countCollectedPlacesForCity(places, citySlug)}
-          onSelectCity={onOpenCity}
-          headerAction={
-            !selectedCountry ? (
-              <button
-                type="button"
-                onClick={() => onSelectCountry('japan')}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2463A6] transition-colors hover:text-[#17324D] dark:font-medium dark:text-[#B4A49B] dark:hover:text-[#C48650]"
-              >
-                <span>See all Japan cities (Fukuoka, Kawasaki, Kyoto)</span>
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            ) : null
-          }
-        />
+        <ScrollReveal>
+          <CityCarousel
+            cities={displayedCities}
+            eyebrow={
+              selectedCountry
+                ? `Cities in ${selectedCountry.name}`
+                : 'Design Examples · Click any city to explore'
+            }
+            heading={
+              selectedCountry ? `Destinations in ${selectedCountry.name}` : 'Popular Cities'
+            }
+            resetKey={selectedCountrySlug ?? 'popular'}
+            getCollectedCount={(citySlug) => countCollectedPlacesForCity(places, citySlug)}
+            onSelectCity={onOpenCity}
+            headerAction={
+              !selectedCountry ? (
+                <button
+                  type="button"
+                  onClick={() => onSelectCountry('japan')}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2463A6] transition-colors hover:text-[#17324D] dark:font-medium dark:text-[#B4A49B] dark:hover:text-[#C48650]"
+                >
+                  <span>See all Japan cities (Fukuoka, Kawasaki, Kyoto)</span>
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              ) : null
+            }
+          />
+        </ScrollReveal>
       </section>
 
       {/* A4. Recently Added + Smart Search & Filter */}
@@ -475,15 +477,15 @@ export function ExploreHomeView({
 
         {filteredPlaces.length > 0 ? (
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
-            {filteredPlaces.slice(0, 12).map((place) => (
-              <div key={place.id} className="h-full">
+            {filteredPlaces.slice(0, 12).map((place, idx) => (
+              <ScrollReveal key={place.id} staggerIndex={idx % 6} staggerStepMs={55} className="h-full">
                 <PlaceCard
                   place={place}
                   aspect="landscape"
                   onOpenPlace={onOpenPlace}
                   onToggleSave={onToggleSavePlace}
                 />
-              </div>
+              </ScrollReveal>
             ))}
           </div>
         ) : (

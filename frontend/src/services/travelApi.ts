@@ -77,6 +77,17 @@ export const travelApi = {
 
   // System & Backup
   getSystemStatus: () => apiFetch<SystemStatus>('/api/system/status'),
+  updateAutoEnrich: (payload: {
+    enabled?: boolean;
+    intervalMinutes?: number;
+    batchSize?: number;
+  }) =>
+    apiFetch<NonNullable<SystemStatus['autoEnrich']>>('/api/system/auto-enrich', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  runAutoEnrichNow: () =>
+    apiFetch<{ job: JobRecord }>('/api/system/auto-enrich/run-now', { method: 'POST' }),
   triggerBackup: () =>
     apiFetch<{ ok: boolean; backupFile: string; sizeBytes: number; prunedCount: number }>(
       '/api/system/backup',

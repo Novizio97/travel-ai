@@ -300,6 +300,7 @@ export interface SystemStatus {
     enabled: boolean;
     intervalMinutes: number;
     batchSize: number;
+    nextRunInSeconds?: number | null;
     lastRunAt: string | null;
     totalRuns: number;
     totalEnriched: number;

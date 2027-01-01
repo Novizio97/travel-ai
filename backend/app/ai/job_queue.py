@@ -146,10 +146,34 @@ class SerialJobWorker:
         self._lock = asyncio.Lock()
         self._task: asyncio.Task[None] | None = None
         self.active_job_id: str | None = None
-        self._last_auto_enrich_monotonic: float = time.monotonic()
+        # First periodic cycle starts 3 min after service boot, then repeats every auto_enrich_interval_minutes
+        interval_sec = max(300, int(self.settings.auto_enrich_interval_minutes) * 60)
+        self._last_auto_enrich_monotonic: float = time.monotonic() - max(0, interval_sec - 180)
         self.last_auto_enrich_at: str | None = None
         self.auto_enrich_runs: int = 0
         self.auto_enrich_total_updated: int = 0
+
+    def next_auto_enrich_in_seconds(self) -> int | None:
+        if not self.settings.auto_enrich_enabled:
+            return None
+        interval_sec = max(300, int(self.settings.auto_enrich_interval_minutes) * 60)
+        rem = int(interval_sec - (time.monotonic() - self._last_auto_enrich_monotonic))
+        return max(0, rem)
+
+    def update_auto_enrich_schedule(
+        self,
+        *,
+        enabled: bool | None = None,
+        interval_minutes: int | None = None,
+        batch_size: int | None = None,
+    ) -> None:
+        if enabled is not None:
+            self.settings.auto_enrich_enabled = bool(enabled)
+        if interval_minutes is not None:
+            self.settings.auto_enrich_interval_minutes = max(5, min(240, int(interval_minutes)))
+        if batch_size is not None:
+            self.settings.auto_enrich_batch_size = max(1, min(6, int(batch_size)))
+        self._last_auto_enrich_monotonic = time.monotonic()
 
     def start(self) -> None:
         if self._task and not self._task.done():
@@ -205,7 +229,9 @@ class SerialJobWorker:
                 WHERE (opening_hours IS NULL OR opening_hours = '')
                    OR (address IS NULL OR address = '')
                    OR (price_range IS NULL OR price_range = '')
-                   OR (LENGTH(COALESCE(short_description, '')) <= 30)
+                   OR (lat IS NULL OR lng IS NULL)
+                   OR (cover_image LIKE '/src/assets/images/%')
+                   OR (LENGTH(COALESCE(short_description, '')) <= 36)
                 """
             ).fetchone()["c"]
             if candidate == 0:
@@ -772,7 +798,8 @@ class SerialJobWorker:
                    OR (opening_hours IS NULL OR opening_hours = '')
                    OR (price_range IS NULL OR price_range = '')
                    OR (lat IS NULL OR lng IS NULL)
-                   OR (LENGTH(COALESCE(short_description, '')) <= 30)
+                   OR (cover_image LIKE '/src/assets/images/%')
+                   OR (LENGTH(COALESCE(short_description, '')) <= 36)
                 ORDER BY COALESCE(last_checked_at, '') ASC, added_order DESC
                 LIMIT ?
                 """,

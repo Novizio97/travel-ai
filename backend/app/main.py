@@ -265,6 +265,7 @@ def create_app(custom_settings: Settings | None = None, *, start_workers: bool =
                 "enabled": settings.auto_enrich_enabled,
                 "intervalMinutes": settings.auto_enrich_interval_minutes,
                 "batchSize": settings.auto_enrich_batch_size,
+                "nextRunInSeconds": worker.next_auto_enrich_in_seconds(),
                 "lastRunAt": worker.last_auto_enrich_at,
                 "totalRuns": worker.auto_enrich_runs,
                 "totalEnriched": worker.auto_enrich_total_updated,
@@ -291,6 +292,39 @@ def create_app(custom_settings: Settings | None = None, *, start_workers: bool =
             retention_days=settings.backup_retention_days,
         )
         return info
+
+    @app.patch("/api/system/auto-enrich")
+    def update_auto_enrich_settings(
+        payload: dict[str, Any],
+        session: dict[str, Any] = Depends(_require_auth),
+    ):
+        worker.update_auto_enrich_schedule(
+            enabled=payload.get("enabled") if "enabled" in payload else None,
+            interval_minutes=payload.get("intervalMinutes") if "intervalMinutes" in payload else None,
+            batch_size=payload.get("batchSize") if "batchSize" in payload else None,
+        )
+        return {
+            "enabled": settings.auto_enrich_enabled,
+            "intervalMinutes": settings.auto_enrich_interval_minutes,
+            "batchSize": settings.auto_enrich_batch_size,
+            "nextRunInSeconds": worker.next_auto_enrich_in_seconds(),
+            "lastRunAt": worker.last_auto_enrich_at,
+            "totalRuns": worker.auto_enrich_runs,
+            "totalEnriched": worker.auto_enrich_total_updated,
+        }
+
+    @app.post("/api/system/auto-enrich/run-now", status_code=202)
+    def run_auto_enrich_now(session: dict[str, Any] = Depends(_require_auth)):
+        with get_conn(settings.db_path) as conn:
+            job = enqueue_job(
+                conn,
+                job_type="periodic_auto_enrich",
+                payload={"limit": settings.auto_enrich_batch_size, "actorLabel": session["actorLabel"]},
+                priority=42,
+                max_attempts=1,
+                created_by=session["actorLabel"],
+            )
+        return {"job": job}
 
     # ---------- Places CRUD & Sources ----------
 

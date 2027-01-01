@@ -14,20 +14,20 @@ interface ScrollRevealProps {
 }
 
 /**
- * Progressive-enhancement scroll-reveal wrapper using IntersectionObserver.
- * - Elements already visible on load stay immediately visible (no flicker or LCP delay).
- * - Elements below the fold fade in & glide upward (~22px, 620ms) once when entering viewport.
- * - Never stays hidden if JS or IntersectionObserver is unavailable, and honors prefers-reduced-motion.
+ * Bidirectional scroll-reveal wrapper using IntersectionObserver.
+ * - Smoothly fades & glides IN when entering the viewport (scrolling down OR scrolling up).
+ * - Smoothly fades & glides OUT when leaving the viewport (above or below).
+ * - Honors prefers-reduced-motion and stays visible if IntersectionObserver is unavailable.
  */
 export function ScrollReveal({
   children,
   className = '',
   staggerIndex = 0,
-  staggerStepMs = 80,
+  staggerStepMs = 70,
   delayMs,
 }: ScrollRevealProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const [phase, setPhase] = useState<'visible' | 'pending' | 'revealed'>('visible');
+  const [phase, setPhase] = useState<'visible' | 'below' | 'above'>('visible');
 
   useLayoutEffect(() => {
     const el = containerRef.current;
@@ -44,28 +44,27 @@ export function ScrollReveal({
     }
 
     const rect = el.getBoundingClientRect();
-    const isAlreadyInView = rect.top < window.innerHeight * 0.94 && rect.bottom > 0;
-
-    if (isAlreadyInView) {
+    if (rect.top >= window.innerHeight * 0.96) {
+      setPhase('below');
+    } else if (rect.bottom <= 0) {
+      setPhase('above');
+    } else {
       setPhase('visible');
-      return;
     }
-
-    setPhase('pending');
 
     const observer = new window.IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
           if (entry.isIntersecting) {
-            setPhase('revealed');
-            observer.unobserve(el);
-            break;
+            setPhase('visible');
+          } else {
+            setPhase(entry.boundingClientRect.top > 0 ? 'below' : 'above');
           }
         }
       },
       {
-        threshold: 0.08,
-        rootMargin: '0px 0px -32px 0px',
+        threshold: 0.06,
+        rootMargin: '-20px 0px -20px 0px',
       },
     );
 
@@ -74,21 +73,21 @@ export function ScrollReveal({
   }, []);
 
   const computedDelay =
-    delayMs !== undefined ? delayMs : computeStaggerDelayMs(staggerIndex, staggerStepMs, 400);
+    delayMs !== undefined ? delayMs : computeStaggerDelayMs(staggerIndex, staggerStepMs, 320);
 
   const stateClass =
-    phase === 'pending'
+    phase === 'below'
       ? 'scroll-reveal scroll-reveal-pending'
-      : phase === 'revealed'
-        ? 'scroll-reveal scroll-reveal-visible'
-        : 'scroll-reveal-visible';
+      : phase === 'above'
+        ? 'scroll-reveal scroll-reveal-above'
+        : 'scroll-reveal scroll-reveal-visible';
 
   return (
     <div
       ref={containerRef}
       data-scroll-reveal={phase}
       className={`${stateClass} ${className}`.trim()}
-      style={phase === 'revealed' && computedDelay > 0 ? { transitionDelay: `${computedDelay}ms` } : undefined}
+      style={phase === 'visible' && computedDelay > 0 ? { transitionDelay: `${computedDelay}ms` } : undefined}
     >
       {children}
     </div>

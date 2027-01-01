@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Check, Plus, Search, ShoppingBag, Trash2, Wand2 } from 'lucide-react';
+import { Plus, Search, ShoppingBag, Trash2, Wand2 } from 'lucide-react';
 import { travelApi } from '../../services/travelApi';
 import type { ShoppingItem } from '../../types/explore';
 
@@ -12,14 +12,12 @@ export function ShoppingListView({ onToast }: ShoppingListViewProps) {
   const [loading, setLoading] = useState(true);
   const [showAddForm, setShowAddForm] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'planned' | 'bought' | 'skipped'>('all');
   const [enrichingId, setEnrichingId] = useState<string | null>(null);
 
   const [itemName, setItemName] = useState('');
   const [countryName, setCountryName] = useState('Japan');
   const [storeName, setStoreName] = useState('');
   const [estimatedPrice, setEstimatedPrice] = useState('');
-  const [forWhom, setForWhom] = useState('');
   const [notes, setNotes] = useState('');
 
   const load = async () => {
@@ -38,14 +36,13 @@ export function ShoppingListView({ onToast }: ShoppingListViewProps) {
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return items.filter((item) => {
-      if (statusFilter !== 'all' && item.status !== statusFilter) return false;
       if (!q) return true;
-      return [item.itemName, item.countryName, item.storeName, item.notes, item.forWhom]
+      return [item.itemName, item.countryName, item.storeName, item.notes]
         .join(' ')
         .toLowerCase()
         .includes(q);
     });
-  }, [items, searchQuery, statusFilter]);
+  }, [items, searchQuery]);
 
   const handleAdd = async (e: FormEvent) => {
     e.preventDefault();
@@ -55,25 +52,16 @@ export function ShoppingListView({ onToast }: ShoppingListViewProps) {
       countryName: countryName.trim(),
       storeName: storeName.trim(),
       estimatedPrice: estimatedPrice.trim(),
-      forWhom: forWhom.trim(),
       notes: notes.trim(),
       status: 'planned',
     });
     setItemName('');
     setStoreName('');
     setEstimatedPrice('');
-    setForWhom('');
     setNotes('');
     setShowAddForm(false);
     await load();
     onToast('Barang ditambahkan ke daftar Shopping.');
-  };
-
-  const handleCycleStatus = async (item: ShoppingItem) => {
-    const next =
-      item.status === 'planned' ? 'bought' : item.status === 'bought' ? 'skipped' : 'planned';
-    const updated = await travelApi.updateShoppingItem(item.id, { status: next });
-    setItems((prev) => prev.map((x) => (x.id === item.id ? updated : x)));
   };
 
   const handleEnrichItem = async (item: ShoppingItem) => {
@@ -180,25 +168,14 @@ export function ShoppingListView({ onToast }: ShoppingListViewProps) {
                 className="w-full rounded-xl border border-[#B8E0FA] bg-white px-3.5 py-2 text-sm dark:border-[#E9DED5]/[0.12] dark:bg-[#120E12]"
               />
             </label>
-            <label className="space-y-1">
+            <label className="space-y-1 sm:col-span-2">
               <span className="text-xs font-medium text-[#4B6B8A] dark:text-[#A6978E]">
-                Untuk Siapa (opsional)
-              </span>
-              <input
-                value={forWhom}
-                onChange={(e) => setForWhom(e.target.value)}
-                placeholder="cth. Pribadi / Keluarga / Kantor"
-                className="w-full rounded-xl border border-[#B8E0FA] bg-white px-3.5 py-2 text-sm dark:border-[#E9DED5]/[0.12] dark:bg-[#120E12]"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-xs font-medium text-[#4B6B8A] dark:text-[#A6978E]">
-                Catatan Singkat (opsional)
+                Info &amp; Catatan Singkat (opsional)
               </span>
               <input
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Varian rasa, ukuran, daya tahan..."
+                placeholder="Varian rasa, ukuran, daya tahan, atau biarkan kosong untuk diisi Info AI..."
                 className="w-full rounded-xl border border-[#B8E0FA] bg-white px-3.5 py-2 text-sm dark:border-[#E9DED5]/[0.12] dark:bg-[#120E12]"
               />
             </label>
@@ -215,9 +192,9 @@ export function ShoppingListView({ onToast }: ShoppingListViewProps) {
         </form>
       )}
 
-      {/* Compact Filter & Search Bar */}
+      {/* Search Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="relative w-full sm:max-w-xs">
+        <div className="relative w-full sm:max-w-sm">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#58738D] dark:text-[#A6978E]" />
           <input
             value={searchQuery}
@@ -226,30 +203,9 @@ export function ShoppingListView({ onToast }: ShoppingListViewProps) {
             className="w-full rounded-full border border-[#B8E0FA] bg-white/92 py-2 pl-9 pr-4 text-xs dark:border-[#E9DED5]/[0.12] dark:bg-[#191316]"
           />
         </div>
-
-        <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          {(
-            [
-              ['all', `Semua (${items.length})`],
-              ['planned', `Rencana (${items.filter((i) => i.status === 'planned').length})`],
-              ['bought', `Dibeli (${items.filter((i) => i.status === 'bought').length})`],
-              ['skipped', `Lewati (${items.filter((i) => i.status === 'skipped').length})`],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setStatusFilter(key)}
-              className={`rounded-full px-3 py-1.5 font-medium transition-colors ${
-                statusFilter === key
-                  ? 'bg-[#2463A6] text-white dark:bg-[#682A30] dark:text-[#E9DED5]'
-                  : 'border border-[#B8E0FA] bg-white/85 text-[#4B6B8A] dark:border-[#E9DED5]/[0.1] dark:bg-[#191316] dark:text-[#A6978E]'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <span className="text-xs text-[#58738D] dark:text-[#A6978E]">
+          Total {filteredItems.length} barang
+        </span>
       </div>
 
       {loading ? (
@@ -264,15 +220,13 @@ export function ShoppingListView({ onToast }: ShoppingListViewProps) {
       ) : (
         <div className="overflow-hidden rounded-3xl border border-[#B8E0FA] bg-white/94 shadow-xs dark:border-[#E9DED5]/[0.10] dark:bg-[#191316]/94">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] border-collapse text-left text-xs">
+            <table className="w-full min-w-[640px] border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-[#D4ECFC] bg-[#F1F8FF]/90 text-[11px] font-semibold uppercase tracking-wide text-[#4B6B8A] dark:border-[#E9DED5]/[0.08] dark:bg-[#140F13] dark:text-[#A6978E]">
                   <th className="px-4 py-3.5">Nama Barang</th>
                   <th className="px-4 py-3.5">Toko / Tempat Beli</th>
                   <th className="px-4 py-3.5">Harga</th>
                   <th className="px-4 py-3.5">Info &amp; Catatan</th>
-                  <th className="px-4 py-3.5">Untuk</th>
-                  <th className="px-4 py-3.5">Status</th>
                   <th className="px-4 py-3.5 text-right">Aksi</th>
                 </tr>
               </thead>
@@ -283,54 +237,25 @@ export function ShoppingListView({ onToast }: ShoppingListViewProps) {
                     className="transition-colors hover:bg-[#F6FBFF] dark:hover:bg-[#22161A]/75"
                   >
                     <td className="px-4 py-3.5 align-top">
-                      <p
-                        className={`text-sm font-semibold text-[#17324D] dark:text-[#E9DED5] ${
-                          item.status === 'bought' ? 'line-through opacity-60' : ''
-                        }`}
-                      >
+                      <p className="text-sm font-semibold text-[#17324D] dark:text-[#E9DED5]">
                         {item.itemName}
                       </p>
                       <span className="mt-0.5 inline-block text-[11px] text-[#58738D] dark:text-[#A6978E]">
                         {item.countryName}
                       </span>
                     </td>
-                    <td className="max-w-[190px] px-4 py-3.5 align-top text-[#24476B] dark:text-[#C9B9B0]">
+                    <td className="max-w-[200px] px-4 py-3.5 align-top text-[#24476B] dark:text-[#C9B9B0]">
                       {item.storeName || <span className="italic opacity-60">Belum tercatat</span>}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3.5 align-top font-mono text-[12px] text-[#17324D] dark:text-[#E9DED5]">
                       {item.estimatedPrice || <span className="font-sans italic opacity-60">—</span>}
                     </td>
-                    <td className="max-w-[300px] px-4 py-3.5 align-top leading-relaxed text-[#355370] dark:text-[#B4A49B]">
+                    <td className="max-w-[360px] px-4 py-3.5 align-top leading-relaxed text-[#355370] dark:text-[#B4A49B]">
                       {item.notes || (
                         <span className="italic opacity-60">
                           Klik &ldquo;Info AI&rdquo; untuk cari penjelasan barang
                         </span>
                       )}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3.5 align-top text-[#4B6B8A] dark:text-[#A6978E]">
-                      {item.forWhom || '—'}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3.5 align-top">
-                      <button
-                        type="button"
-                        onClick={() => void handleCycleStatus(item)}
-                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-                          item.status === 'bought'
-                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
-                            : item.status === 'skipped'
-                              ? 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
-                              : 'bg-[#E5F4FF] text-[#2463A6] dark:bg-[#261419] dark:text-[#C48650]'
-                        }`}
-                      >
-                        {item.status === 'bought' && <Check className="h-3 w-3" />}
-                        <span>
-                          {item.status === 'bought'
-                            ? 'Dibeli'
-                            : item.status === 'skipped'
-                              ? 'Lewati'
-                              : 'Rencana'}
-                        </span>
-                      </button>
                     </td>
                     <td className="whitespace-nowrap px-4 py-3.5 text-right align-top">
                       <div className="inline-flex items-center gap-1.5">

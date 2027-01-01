@@ -104,6 +104,15 @@ export function TripsWorkspaceView({
     void refreshTrips();
   }, []);
 
+  useEffect(() => {
+    if (!showNewForm) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowNewForm(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showNewForm]);
+
   const activeTrip = trips.find((t) => t.id === selectedTripId) ?? trips[0] ?? null;
 
   useEffect(() => {
@@ -328,28 +337,49 @@ export function TripsWorkspaceView({
 
         <button
           type="button"
-          onClick={() => setShowNewForm((p) => !p)}
+          onClick={() => setShowNewForm(true)}
           className="inline-flex min-h-[42px] items-center gap-2 self-start rounded-full bg-[#2463A6] px-5 py-2 text-xs font-semibold text-white shadow-[0_8px_20px_rgba(36,99,166,0.22)] hover:bg-[#1D538E] dark:border dark:border-[#C48650]/30 dark:bg-[#682A30] dark:text-[#E9DED5] dark:hover:bg-[#7D343A] sm:self-auto"
         >
           <Plus className="h-4 w-4" />
-          <span>{showNewForm ? 'Tutup Form' : 'Buat Plan Trip Baru'}</span>
+          <span>Buat Plan Trip Baru</span>
         </button>
       </header>
 
-      {/* Compact, Well-Labeled Single/Multi-City Create Form */}
+      {/* Modal Popup with Blurred Backdrop for Creating Single/Multi-City Plan Trip */}
       {showNewForm && (
-        <form
-          onSubmit={handleCreateTrip}
-          className="mx-auto max-w-3xl space-y-5 rounded-3xl border border-[#B8E0FA] bg-white/94 p-6 shadow-sm dark:border-[#E9DED5]/[0.10] dark:bg-[#191316]/94 sm:p-7"
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="plan-trip-modal-title"
+          onClick={() => setShowNewForm(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#17324D]/45 p-4 backdrop-blur-md dark:bg-[#080608]/72"
         >
-          <div className="border-b border-[#D4ECFC] pb-3 dark:border-[#E9DED5]/[0.08]">
-            <h2 className="font-serif text-xl font-semibold text-[#17324D] dark:text-[#E9DED5]">
-              Plan Trip Baru
-            </h2>
-            <p className="mt-1 text-xs text-[#58738D] dark:text-[#A6978E]">
-              Isi detail perjalanan di bawah. Anda bisa memilih 1 kota atau beberapa kota sekaligus (multi-city).
-            </p>
-          </div>
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleCreateTrip}
+            className="animate-dropdown-enter max-h-[90vh] w-full max-w-2xl space-y-5 overflow-y-auto rounded-3xl border border-[#B8E0FA] bg-white/98 p-6 shadow-[0_24px_60px_rgba(16,41,66,0.28)] dark:border-[#E9DED5]/[0.12] dark:bg-[#191316]/98 dark:shadow-[0_24px_64px_rgba(0,0,0,0.75)] sm:p-7"
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-[#D4ECFC] pb-3.5 dark:border-[#E9DED5]/[0.08]">
+              <div>
+                <h2
+                  id="plan-trip-modal-title"
+                  className="font-serif text-xl font-semibold text-[#17324D] dark:text-[#E9DED5]"
+                >
+                  Buat Plan Trip Baru
+                </h2>
+                <p className="mt-1 text-xs text-[#58738D] dark:text-[#A6978E]">
+                  Pilih 1 kota atau beberapa kota sekaligus (multi-city). Jadwal harian akan otomatis disiapkan.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowNewForm(false)}
+                aria-label="Tutup popup Plan Trip"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#B8E0FA] bg-white text-[#4B6B8A] hover:border-[#3987D8] hover:text-[#17324D] dark:border-[#E9DED5]/[0.12] dark:bg-[#120E12] dark:text-[#A6978E]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <label className="space-y-1.5">
@@ -546,7 +576,8 @@ export function TripsWorkspaceView({
               Simpan Plan Trip
             </button>
           </div>
-        </form>
+          </form>
+        </div>
       )}
 
       {shortageBanner && (
