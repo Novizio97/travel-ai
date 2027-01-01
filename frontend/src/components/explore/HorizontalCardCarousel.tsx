@@ -390,9 +390,7 @@ export function HorizontalCardCarousel<T>({
           onPointerUp={finishPointerDrag}
           onPointerCancel={finishPointerDrag}
           data-testid={trackTestId}
-          className={`${
-            showSideScroll ? 'carousel-side-scrollbar pb-4 pt-2.5' : 'no-scrollbar -my-2 py-2.5'
-          } flex gap-5 overflow-x-auto pr-1 focus-visible:rounded-2xl ${
+          className={`no-scrollbar -my-2 py-2.5 flex gap-5 overflow-x-auto pr-1 focus-visible:rounded-2xl ${
             isDragging
               ? 'cursor-grabbing select-none snap-none'
               : 'cursor-grab snap-x snap-proximity'

@@ -129,7 +129,7 @@ export function ImportXlsxModal({
               onChange={(e) => setMarkSaved(e.target.checked)}
               className="h-4 w-4 rounded accent-[#2463A6] dark:accent-[#C48650]"
             />
-            <span>Tandai semua tempat hasil import sebagai Saved Places</span>
+            <span>Tandai semua tempat hasil import sebagai Favorit di Recommendation Place</span>
           </label>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

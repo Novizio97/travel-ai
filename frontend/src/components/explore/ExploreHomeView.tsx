@@ -283,7 +283,7 @@ export function ExploreHomeView({
                   onClick={onOpenCollection}
                   className="inline-flex items-center gap-1.5 font-medium text-white transition-colors hover:text-[#B8E0FA] dark:text-[#E9DED5] dark:hover:text-[#C48650]"
                 >
-                  <span>Open Saved Places</span>
+                  <span>Open Recommendation Place</span>
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               </div>
@@ -454,7 +454,7 @@ export function ExploreHomeView({
               onClick={onOpenCollection}
               className="inline-flex items-center gap-1.5 self-start text-xs font-semibold text-[#2463A6] transition-colors hover:text-[#17324D] dark:text-[#E9DED5] dark:hover:text-[#C48650] sm:self-auto"
             >
-              <span>View all Saved Places</span>
+              <span>View all Recommendation Place</span>
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>

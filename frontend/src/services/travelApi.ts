@@ -151,6 +151,16 @@ export const travelApi = {
       method: 'POST',
       body: JSON.stringify({ limit }),
     }),
+  enrichPlace: (id: string) =>
+    apiFetch<{ updatedFields: string[]; sourcesUsed: string[]; place: ExplorePlace }>(
+      `/api/places/${encodeURIComponent(id)}/enrich`,
+      { method: 'POST' },
+    ),
+  enrichPlacesBatch: (limit = 6) =>
+    apiFetch<{ job: JobRecord }>('/api/places/enrich-batch', {
+      method: 'POST',
+      body: JSON.stringify({ limit }),
+    }),
   deletePlace: (id: string, confirmName: string) =>
     apiFetch<{ deleted: boolean; name: string }>(`/api/places/${encodeURIComponent(id)}`, {
       method: 'DELETE',

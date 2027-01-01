@@ -30,7 +30,7 @@ interface ExploreNavbarProps {
 
 const NAV_ITEMS: Array<{ id: ExploreNavTab; label: string }> = [
   { id: 'explore', label: 'Explore' },
-  { id: 'saved', label: 'Saved Places' },
+  { id: 'saved', label: 'Recommendation Place' },
   { id: 'trips', label: 'Plan Trip' },
   { id: 'shopping', label: 'Shopping' },
 ];

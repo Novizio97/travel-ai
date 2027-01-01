@@ -11,7 +11,12 @@ from typing import Any
 from app.ai.ollama_router import LocalAIRouter, transcribe_uploaded_audio_local
 from app.config import Settings
 from app.db.database import get_conn, log_audit, new_id, utc_now_iso
-from app.services.image_finder import apply_place_cover_image, find_public_image_for_place
+from app.services.enrichment_service import enrich_place_essential_details
+from app.services.image_finder import (
+    apply_place_cover_image,
+    find_public_image_for_place,
+    is_default_or_social_thumbnail,
+)
 from app.services.places_service import (
     get_place,
     list_places,
@@ -274,6 +279,8 @@ class SerialJobWorker:
             return await self._job_transcribe_upload_audio(payload)
         if job_type == "fetch_images_batch":
             return await self._job_fetch_images_batch(payload)
+        if job_type == "enrich_places_batch":
+            return await self._job_enrich_places_batch(payload)
         raise ValueError(f"Unknown job_type: {job_type}")
 
     async def _job_ai_discover(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -619,15 +626,12 @@ class SerialJobWorker:
         actor_label = payload.get("actorLabel", "dashboard")
         with get_conn(self.settings.db_path) as conn:
             rows = conn.execute(
-                """
-                SELECT id FROM places
-                WHERE cover_image LIKE '/src/assets/images/%' OR cover_image = ''
-                ORDER BY added_order DESC
-                LIMIT ?
-                """,
-                (limit,),
+                "SELECT id, cover_image FROM places ORDER BY added_order DESC"
             ).fetchall()
-            targets = [get_place(conn, r["id"]) for r in rows]
+            target_ids = [
+                r["id"] for r in rows if is_default_or_social_thumbnail(r["cover_image"])
+            ][:limit]
+            targets = [get_place(conn, pid) for pid in target_ids]
 
         updated_count = 0
         checked_count = 0
@@ -649,5 +653,38 @@ class SerialJobWorker:
         return {
             "checkedCount": checked_count,
             "updatedCount": updated_count,
-            "modelUsed": "public-image-finder",
+            "modelUsed": "public-store-image-finder",
+        }
+
+    async def _job_enrich_places_batch(self, payload: dict[str, Any]) -> dict[str, Any]:
+        limit = max(1, min(15, int(payload.get("limit") or 6)))
+        actor_label = payload.get("actorLabel", "dashboard")
+        with get_conn(self.settings.db_path) as conn:
+            rows = conn.execute(
+                """
+                SELECT id FROM places
+                WHERE (address IS NULL OR address = '')
+                   OR (opening_hours IS NULL OR opening_hours = '')
+                   OR (price_range IS NULL OR price_range = '')
+                   OR (lat IS NULL OR lng IS NULL)
+                ORDER BY added_order DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+            target_ids = [r["id"] for r in rows]
+
+        enriched_count = 0
+        for pid in target_ids:
+            with get_conn(self.settings.db_path) as conn:
+                res = await enrich_place_essential_details(
+                    conn, pid, self.settings, self.router, use_local_ai=True, actor_label=actor_label
+                )
+            if res.get("updatedFields"):
+                enriched_count += 1
+
+        return {
+            "checkedCount": len(target_ids),
+            "enrichedCount": enriched_count,
+            "modelUsed": self.settings.model_extraction,
         }

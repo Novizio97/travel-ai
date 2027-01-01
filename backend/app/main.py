@@ -22,6 +22,7 @@ from app.auth import (
 )
 from app.config import Settings, get_settings
 from app.db.database import get_conn, new_id, run_migrations
+from app.services.enrichment_service import enrich_place_essential_details
 from app.services.export_service import export_places_xlsx_bytes
 from app.services.image_finder import (
     apply_place_cover_image,
@@ -348,6 +349,22 @@ def create_app(custom_settings: Settings | None = None, *, start_workers: bool =
             )
         return {"job": job}
 
+    @app.post("/api/places/enrich-batch", status_code=202)
+    def api_enrich_places_batch(
+        payload: dict[str, Any] | None = None,
+        session: dict[str, Any] = Depends(_require_auth),
+    ):
+        limit = int((payload or {}).get("limit") or 6)
+        with get_conn(settings.db_path) as conn:
+            job = enqueue_job(
+                conn,
+                job_type="enrich_places_batch",
+                payload={"limit": limit, "actorLabel": session["actorLabel"]},
+                priority=45,
+                created_by=session["actorLabel"],
+            )
+        return {"job": job}
+
     @app.get("/api/media/{filename}")
     def api_get_uploaded_media(filename: str):
         safe_name = Path(filename).name
@@ -500,6 +517,22 @@ def create_app(custom_settings: Settings | None = None, *, start_workers: bool =
             raise HTTPException(status_code=404, detail=str(exc))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
+
+    @app.post("/api/places/{place_id}/enrich")
+    async def api_enrich_place(place_id: str, session: dict[str, Any] = Depends(_require_auth)):
+        try:
+            with get_conn(settings.db_path) as conn:
+                res = await enrich_place_essential_details(
+                    conn,
+                    place_id,
+                    settings,
+                    router,
+                    use_local_ai=True,
+                    actor_label=session["actorLabel"],
+                )
+            return res
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
 
     @app.post("/api/places/{place_id}/geocode")
     async def api_geocode_place(place_id: str, session: dict[str, Any] = Depends(_require_auth)):

@@ -9,6 +9,7 @@ import {
   Plus,
   Sparkles,
   Upload,
+  Wand2,
 } from 'lucide-react';
 import { MOCK_CITIES, MOCK_COUNTRIES } from '../../data/mockExploreData';
 import { pollJobUntilDone, travelApi } from '../../services/travelApi';
@@ -61,6 +62,7 @@ export function MyCollectionView({
   const [pageSize, setPageSize] = useState<number>(20);
   const [page, setPage] = useState<number>(1);
   const [fetchingImages, setFetchingImages] = useState(false);
+  const [enrichingBatch, setEnrichingBatch] = useState(false);
 
   useEffect(() => {
     setPage(1);
@@ -135,6 +137,28 @@ export function MyCollectionView({
     }
   };
 
+  const handleBatchEnrichDetails = async () => {
+    setEnrichingBatch(true);
+    try {
+      const { job } = await travelApi.enrichPlacesBatch(6);
+      onToast('AI Lokal melengkapi Essential Details (alamat, jam buka, harga, koordinat) untuk 6 tempat...');
+      const done = await pollJobUntilDone(job.id, undefined, 240_000);
+      if (done.status === 'succeeded' && done.result) {
+        const r = done.result as { checkedCount?: number; enrichedCount?: number };
+        await onRefreshPlaces();
+        onToast(
+          `Detail dilengkapi: ${r.enrichedCount ?? 0} dari ${r.checkedCount ?? 0} tempat diperbarui.`,
+        );
+      } else {
+        onToast(done.errorMessage || 'Gagal melengkapi detail batch.');
+      }
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Gagal menjalankan AI lokal.');
+    } finally {
+      setEnrichingBatch(false);
+    }
+  };
+
   const rangeStart = displayedPlaces.length === 0 ? 0 : (safePage - 1) * pageSize + 1;
   const rangeEnd = Math.min(displayedPlaces.length, safePage * pageSize);
 
@@ -144,13 +168,13 @@ export function MyCollectionView({
         <div>
           <div className="flex items-center gap-2.5 text-xs font-medium text-[#2463A6] dark:text-[#C48650]">
             <span aria-hidden="true" className="h-[2px] w-6 bg-current" />
-            <span>Personal Collection &amp; Saved Places · SQLite Lokal</span>
+            <span>Curated Personal Archive · SQLite Lokal</span>
           </div>
           <h1 className="mt-2 font-serif text-3xl font-semibold tracking-tight text-[#17324D] dark:text-[#E9DED5] sm:text-4xl">
-            Saved Places
+            Recommendation Place
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#24476B] dark:text-[#B4A49B]">
-            Semua koleksi restoran, kafe, hotel, tempat belanja, dan tempat favorit Anda dalam satu daftar terpadu.
+            Semua rekomendasi restoran, kafe, hotel, tempat belanja, dan tempat favorit Anda dalam satu daftar terpadu.
           </p>
         </div>
 
@@ -161,7 +185,7 @@ export function MyCollectionView({
             className="inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-full border border-[#9FD0F6] bg-white/92 px-4 py-2 text-xs font-semibold text-[#17324D] shadow-xs transition-all hover:border-[#3987D8] dark:border-[#E9DED5]/[0.12] dark:bg-[#191316] dark:text-[#E9DED5] whitespace-nowrap"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>Add Place</span>
+            <span>Tambah Toko / Link</span>
           </button>
 
           <button
@@ -189,7 +213,17 @@ export function MyCollectionView({
             className="inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-full border border-[#9FD0F6] bg-white/92 px-4 py-2 text-xs font-semibold text-[#2463A6] shadow-xs transition-all hover:border-[#3987D8] disabled:opacity-50 dark:border-[#C48650]/35 dark:bg-[#261419] dark:text-[#C48650] whitespace-nowrap"
           >
             <ImageIcon className="h-4 w-4" aria-hidden="true" />
-            <span>{fetchingImages ? 'Mencari Foto...' : 'Cari Foto Toko (Auto)'}</span>
+            <span>{fetchingImages ? 'Mencari Foto...' : 'Cari Foto Toko/Hotel'}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={enrichingBatch}
+            onClick={() => void handleBatchEnrichDetails()}
+            className="inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-full border border-[#9FD0F6] bg-white/92 px-4 py-2 text-xs font-semibold text-[#2463A6] shadow-xs transition-all hover:border-[#3987D8] disabled:opacity-50 dark:border-[#C48650]/35 dark:bg-[#261419] dark:text-[#C48650] whitespace-nowrap"
+          >
+            <Wand2 className={`h-4 w-4 ${enrichingBatch ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <span>{enrichingBatch ? 'Melengkapi...' : 'Lengkapi Detail (AI)'}</span>
           </button>
 
           <button

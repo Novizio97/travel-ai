@@ -5,7 +5,7 @@ import re
 import sqlite3
 from pathlib import Path
 from typing import Any
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 import httpx
 from bs4 import BeautifulSoup
@@ -16,13 +16,34 @@ from app.services.places_service import get_place
 from app.services.url_safety import validate_public_url
 from app.services.web_research import search_web_free
 
+# Reject icons, trackers, AND social video thumbnails (which have white play buttons / influencers instead of the shop/hotel)
 REJECT_IMAGE_PATTERNS = re.compile(
-    r"(favicon|logo|sprite|icon|avatar|profile_pic|blank\.gif|pixel|1x1|default_profile|googleusercontent\.com/maps/vt)",
+    r"(favicon|logo|sprite|icon|avatar|profile_pic|blank\.gif|pixel|1x1|default_profile"
+    r"|googleusercontent\.com/maps/vt|cdninstagram\.com|fbcdn\.net|tiktokcdn|ytimg\.com"
+    r"|instagram\.com|tiktok\.com|youtube\.com|play[-_]?button|default_thumb)",
     re.IGNORECASE,
 )
 
+SOCIAL_VIDEO_HOSTS = (
+    "instagram.com",
+    "instagr.am",
+    "tiktok.com",
+    "vt.tiktok.com",
+    "vm.tiktok.com",
+    "youtube.com",
+    "youtu.be",
+    "facebook.com",
+    "x.com",
+    "twitter.com",
+)
 
-def _is_usable_image_url(url: str | None) -> bool:
+
+def _is_social_video_url(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return any(host == d or host.endswith(f".{d}") for d in SOCIAL_VIDEO_HOSTS)
+
+
+def _is_usable_store_image_url(url: str | None) -> bool:
     if not url:
         return False
     ok, canon, _ = validate_public_url(url, resolve_dns=False)
@@ -33,58 +54,51 @@ def _is_usable_image_url(url: str | None) -> bool:
     return True
 
 
-async def _extract_og_image(url: str, settings: Settings) -> tuple[str | None, str]:
-    """Extract public og:image / twitter:image / TikTok oEmbed thumbnail without bypassing logins."""
+def is_default_or_social_thumbnail(url: str | None) -> bool:
+    if not url:
+        return True
+    if url.startswith("/src/assets/images/"):
+        return True
+    return bool(REJECT_IMAGE_PATTERNS.search(url))
+
+
+async def _extract_clean_og_image(url: str, settings: Settings) -> tuple[str | None, str]:
+    """Extract clean public og:image / twitter:image from official store/hotel/guide pages (never social reels)."""
+    if _is_social_video_url(url):
+        return None, ""
     ok, _, _ = validate_public_url(url)
     if not ok:
         return None, ""
     headers = {
         "User-Agent": settings.web_user_agent,
-        "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
+        "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9,ja;q=0.7",
     }
     try:
         async with httpx.AsyncClient(timeout=12.0, follow_redirects=True, max_redirects=5) as client:
-            if "tiktok.com" in url.lower():
-                try:
-                    oe = await client.get(
-                        "https://www.tiktok.com/oembed",
-                        params={"url": url},
-                        headers=headers,
-                    )
-                    if oe.status_code == 200:
-                        thumb = oe.json().get("thumbnail_url")
-                        if _is_usable_image_url(thumb):
-                            return str(thumb), "TikTok public oEmbed thumbnail"
-                except Exception:
-                    pass
-
-            if "youtube.com/watch" in url.lower() or "youtu.be/" in url.lower():
-                m = re.search(r"(?:v=|youtu\.be/)([A-Za-z0-9_-]{11})", url)
-                if m:
-                    yt_thumb = f"https://i.ytimg.com/vi/{m.group(1)}/hqdefault.jpg"
-                    return yt_thumb, "YouTube public thumbnail"
-
             resp = await client.get(url, headers=headers)
             if resp.status_code >= 400:
                 return None, ""
-            soup = BeautifulSoup(resp.text[:220_000], "html.parser")
-            for prop in ("og:image", "twitter:image", "og:image:secure_url"):
+            soup = BeautifulSoup(resp.text[:250_000], "html.parser")
+            for prop in ("og:image:secure_url", "og:image", "twitter:image"):
                 tag = soup.find("meta", attrs={"property": prop}) or soup.find(
                     "meta", attrs={"name": prop}
                 )
                 if tag and tag.get("content"):
                     raw_img = urljoin(str(resp.url), str(tag["content"]).strip())
-                    if _is_usable_image_url(raw_img):
-                        return raw_img, f"Public og:image ({resp.url.host})"
+                    if _is_usable_store_image_url(raw_img):
+                        return raw_img, f"Foto publik toko/hotel ({resp.url.host})"
     except Exception:
         return None, ""
     return None, ""
 
 
-async def _search_wikipedia_image(query: str, settings: Settings) -> tuple[str | None, str]:
+async def _search_wikimedia_commons_image(query: str, settings: Settings) -> tuple[str | None, str]:
+    """Search Wikimedia Commons & Wikipedia for clean photos of the shop, hotel, or landmark."""
     headers = {"User-Agent": settings.web_user_agent}
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
+            # 1. Wikipedia pageimages
             s_resp = await client.get(
                 "https://en.wikipedia.org/w/api.php",
                 params={
@@ -99,13 +113,42 @@ async def _search_wikipedia_image(query: str, settings: Settings) -> tuple[str |
                 },
                 headers=headers,
             )
-            if s_resp.status_code != 200:
-                return None, ""
-            pages = (s_resp.json().get("query") or {}).get("pages") or {}
-            for page in pages.values():
-                thumb = (page.get("thumbnail") or {}).get("source")
-                if _is_usable_image_url(thumb):
-                    return str(thumb), f"Wikipedia / Wikimedia ({page.get('title', 'Public')})"
+            if s_resp.status_code == 200:
+                pages = (s_resp.json().get("query") or {}).get("pages") or {}
+                for page in pages.values():
+                    thumb = (page.get("thumbnail") or {}).get("source")
+                    if _is_usable_store_image_url(thumb):
+                        return str(thumb), f"Wikipedia ({page.get('title', 'Public')})"
+
+            # 2. Wikimedia Commons direct file search
+            c_resp = await client.get(
+                "https://commons.wikimedia.org/w/api.php",
+                params={
+                    "action": "query",
+                    "generator": "search",
+                    "gsrnamespace": 6,
+                    "gsrsearch": query[:120],
+                    "gsrlimit": 4,
+                    "prop": "imageinfo",
+                    "iiprop": "url|mime",
+                    "iiurlwidth": 900,
+                    "format": "json",
+                },
+                headers=headers,
+            )
+            if c_resp.status_code == 200:
+                pages = (c_resp.json().get("query") or {}).get("pages") or {}
+                for page in pages.values():
+                    infos = page.get("imageinfo") or []
+                    if not infos:
+                        continue
+                    info = infos[0]
+                    mime = str(info.get("mime") or "")
+                    if not mime.startswith("image/") or "svg" in mime:
+                        continue
+                    img_u = info.get("thumburl") or info.get("url")
+                    if _is_usable_store_image_url(img_u):
+                        return str(img_u), "Wikimedia Commons"
     except Exception:
         pass
     return None, ""
@@ -116,46 +159,65 @@ async def find_public_image_for_place(
     settings: Settings,
 ) -> dict[str, Any]:
     """
-    Find a verified public image URL for a specific place/store using free public sources:
-    1. Public og:image / oEmbed thumbnail from the place's own source URLs.
-    2. Free Wikipedia/Wikimedia Commons page image.
-    3. Top public web search result og:image (when web search is enabled).
-    Returns {found: bool, imageUrl: str|None, sourceNote: str}.
+    Find a clean photo of the actual store, restaurant, or hotel (skipping social video thumbnails):
+    1. Non-video official/hotel/listing source URLs (Airbnb, Booking, official website, Tabelog).
+    2. Free web search -> official store/hotel/guide site og:image (Tabelog, TripAdvisor, Booking, official site).
+    3. Wikimedia Commons / Wikipedia public image.
     """
-    # 1. Try place's recorded source URLs first (most accurate for exact store!)
+    # 1. Try place's non-video, non-maps source URLs first (e.g. Airbnb, official hotel/shop website)
     for src in place.get("sources") or []:
         url = src.get("url")
         if not url:
             continue
-        # Skip short maps redirects which usually only return a generic Google Maps logo
-        if "maps.app.goo.gl" in url.lower() or "google.com/maps" in url.lower():
+        low = url.lower()
+        if "maps.app.goo.gl" in low or "google.com/maps" in low or _is_social_video_url(url):
             continue
-        img_url, note = await _extract_og_image(url, settings)
+        img_url, note = await _extract_clean_og_image(url, settings)
         if img_url:
             return {"found": True, "imageUrl": img_url, "sourceNote": note}
 
-    query = " ".join(p for p in [place.get("name"), place.get("cityName"), place.get("countryName")] if p)
+    cat = (place.get("category") or "").lower()
+    cat_hint = (
+        "hotel"
+        if cat == "hotel"
+        else "store shop"
+        if cat == "shopping"
+        else "restaurant"
+        if cat in ("restaurants", "cafes")
+        else ""
+    )
+    query = " ".join(
+        p for p in [place.get("name"), place.get("cityName"), cat_hint] if p
+    )
 
-    # 2. Try free Wikipedia/Wikimedia Commons image
-    wiki_img, wiki_note = await _search_wikipedia_image(query, settings)
-    if wiki_img:
-        return {"found": True, "imageUrl": wiki_img, "sourceNote": wiki_note}
-
-    # 3. Try free web search -> top public site og:image
+    # 2. Free web search targeting real store/hotel/restaurant listings (skipping social video hosts!)
     if settings.web_search_enabled:
-        web_res = await search_web_free(query, settings, limit=4)
-        for item in web_res.get("results") or []:
+        web_res = await search_web_free(query, settings, limit=6)
+        # Prefer known restaurant/hotel/travel directories first
+        results = web_res.get("results") or []
+        preferred_domains = ("tabelog", "tripadvisor", "booking.com", "agoda", "airbnb", "expedia", "hotels.com", "timeout", "japan-guide", "livejapan")
+        results.sort(
+            key=lambda r: 0 if any(d in (r.get("url") or "").lower() for d in preferred_domains) else 1
+        )
+        for item in results:
             u = item.get("url")
-            if not u:
+            if not u or _is_social_video_url(u):
                 continue
-            img_url, note = await _extract_og_image(u, settings)
+            img_url, note = await _extract_clean_og_image(u, settings)
             if img_url:
                 return {"found": True, "imageUrl": img_url, "sourceNote": note}
+
+    # 3. Wikimedia Commons / Wikipedia fallback
+    wiki_img, wiki_note = await _search_wikimedia_commons_image(
+        f"{place.get('name', '')} {place.get('cityName', '')}", settings
+    )
+    if wiki_img:
+        return {"found": True, "imageUrl": wiki_img, "sourceNote": wiki_note}
 
     return {
         "found": False,
         "imageUrl": None,
-        "sourceNote": "Foto publik spesifik untuk toko ini belum ditemukan. Anda dapat mengunggah foto langsung atau menempel URL gambar.",
+        "sourceNote": "Foto publik bersih untuk toko/hotel ini belum ditemukan. Gunakan 'Ganti / Upload Foto' untuk memasang foto Anda sendiri.",
     }
 
 
@@ -177,8 +239,11 @@ def apply_place_cover_image(
     except Exception:
         gallery = []
 
-    # Put new real store image first and keep non-duplicate images
-    cleaned_gallery = [image_url] + [g for g in gallery if g != image_url and not str(g).startswith("/src/assets/images/")]
+    cleaned_gallery = [image_url] + [
+        g
+        for g in gallery
+        if g != image_url and not is_default_or_social_thumbnail(str(g))
+    ]
     now = utc_now_iso()
     conn.execute(
         """

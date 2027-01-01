@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { Trash2, X } from 'lucide-react';
+import { Link2, PencilLine, Sparkles, Trash2, X } from 'lucide-react';
+import { pollJobUntilDone, travelApi } from '../../services/travelApi';
 import type { ExploreCategory, ExplorePlace } from '../../types/explore';
 
 interface PlaceEditorModalProps {
@@ -7,6 +8,21 @@ interface PlaceEditorModalProps {
   initialPlace?: ExplorePlace | null;
   onClose: () => void;
   onSubmit: (payload: Record<string, unknown>, existingId?: string) => Promise<void>;
+}
+
+interface ExtractedPlaceCandidate {
+  name?: string;
+  countryName?: string;
+  cityName?: string;
+  district?: string | null;
+  category?: ExploreCategory | null;
+  foodType?: string | null;
+  address?: string | null;
+  openingHours?: string | null;
+  priceRange?: string | null;
+  reservationRequired?: 'unknown' | 'yes' | 'no';
+  shortDescription?: string | null;
+  missingFields?: string[];
 }
 
 const CATEGORIES: Array<{ value: '' | ExploreCategory; label: string }> = [
@@ -26,6 +42,13 @@ export function PlaceEditorModal({
   onClose,
   onSubmit,
 }: PlaceEditorModalProps) {
+  const [entryMode, setEntryMode] = useState<'manual' | 'link'>('manual');
+  const [videoUrlInput, setVideoUrlInput] = useState('');
+  const [videoCaptionInput, setVideoCaptionInput] = useState('');
+  const [analyzingLink, setAnalyzingLink] = useState(false);
+  const [linkStatusNote, setLinkStatusNote] = useState<string | null>(null);
+  const [extractedCandidates, setExtractedCandidates] = useState<ExtractedPlaceCandidate[]>([]);
+
   const [name, setName] = useState(initialPlace?.name ?? '');
   const [countryName, setCountryName] = useState(initialPlace?.countryName ?? '');
   const [cityName, setCityName] = useState(initialPlace?.cityName ?? '');
@@ -54,6 +77,75 @@ export function PlaceEditorModal({
 
   if (!isOpen) return null;
 
+  const applyCandidateToForm = (cand: ExtractedPlaceCandidate, urlUsed: string) => {
+    if (cand.name) setName(cand.name);
+    if (cand.countryName) setCountryName(cand.countryName);
+    if (cand.cityName) setCityName(cand.cityName);
+    if (cand.district) setDistrict(cand.district);
+    if (cand.category) setCategory(cand.category);
+    if (cand.foodType) setFoodType(cand.foodType);
+    if (cand.address) setAddress(cand.address);
+    if (cand.openingHours) setOpeningHours(cand.openingHours);
+    if (cand.priceRange) setPriceRange(cand.priceRange);
+    if (cand.reservationRequired) setReservationRequired(cand.reservationRequired);
+    if (cand.shortDescription) setDescription(cand.shortDescription);
+    if (urlUsed) {
+      setSourceUrl(urlUsed);
+      setSourceLabel('Link Video / Web (AI Lokal)');
+    }
+  };
+
+  const handleAnalyzeLink = async () => {
+    if (!videoUrlInput.trim() && !videoCaptionInput.trim()) {
+      setError('Masukkan link video/web atau catatan tempat terlebih dahulu.');
+      return;
+    }
+    setAnalyzingLink(true);
+    setError(null);
+    setLinkStatusNote('AI Lokal (Qwen3.5 4B) sedang membaca metadata publik dan mengekstrak info toko...');
+    setExtractedCandidates([]);
+    try {
+      const { job } = await travelApi.startExtract(
+        videoCaptionInput.trim(),
+        videoUrlInput.trim(),
+      );
+      const done = await pollJobUntilDone(job.id, undefined, 150_000);
+      if (done.status !== 'succeeded' || !done.result) {
+        setError(done.errorMessage || 'Ekstraksi AI lokal gagal.');
+        setLinkStatusNote(null);
+        return;
+      }
+      const res = done.result as {
+        places?: ExtractedPlaceCandidate[];
+        metadata?: { honestyNote?: string; title?: string };
+        clarificationQuestion?: string | null;
+      };
+      const found = res.places ?? [];
+      setExtractedCandidates(found);
+      if (found.length > 0) {
+        applyCandidateToForm(found[0], videoUrlInput.trim());
+        setLinkStatusNote(
+          `${found.length > 1 ? `Ditemukan ${found.length} tempat — pilih di bawah atau periksa form.` : 'Informasi berhasil diekstrak ke form di bawah.'} ${res.metadata?.honestyNote || ''}`.trim(),
+        );
+      } else {
+        if (videoUrlInput.trim()) {
+          setSourceUrl(videoUrlInput.trim());
+          setSourceLabel(res.metadata?.title || 'Link Video / Web');
+        }
+        setLinkStatusNote(
+          res.clarificationQuestion ||
+            res.metadata?.honestyNote ||
+            'Nama/kota tempat tidak terlihat di metadata publik link ini. Lengkapi field wajib di form bawah.',
+        );
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal menjalankan analisa AI lokal.');
+      setLinkStatusNote(null);
+    } finally {
+      setAnalyzingLink(false);
+    }
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !countryName.trim() || !cityName.trim()) {
@@ -73,7 +165,7 @@ export function PlaceEditorModal({
       reservationRequired,
       description: description.trim() || null,
       shortDescription: description.trim() ? description.trim().slice(0, 180) : null,
-      sourceType: 'manual',
+      sourceType: entryMode === 'link' ? 'ai_discovery' : 'manual',
     };
     if (lat.trim() && lng.trim()) {
       const parsedLat = Number(lat);
@@ -87,9 +179,9 @@ export function PlaceEditorModal({
     if (!initialPlace && sourceUrl.trim()) {
       payload.sources = [
         {
-          label: sourceLabel.trim() || 'Tautan sumber manual',
+          label: sourceLabel.trim() || 'Tautan sumber',
           url: sourceUrl.trim(),
-          strength: 'manual',
+          strength: entryMode === 'link' ? 'clue' : 'manual',
         },
       ];
     }
@@ -120,10 +212,10 @@ export function PlaceEditorModal({
         <div className="flex items-start justify-between gap-4 border-b border-[#B8E0FA] pb-4 dark:border-[#E9DED5]/[0.09]">
           <div>
             <p className="text-xs font-medium text-[#2463A6] dark:text-[#C48650]">
-              {initialPlace ? 'Edit Tempat · Input Manual' : 'Tambah Tempat Baru · Input Manual'}
+              {initialPlace ? 'Edit Tempat' : 'Tambah Tempat Baru · Manual atau Link Video (AI Lokal)'}
             </p>
             <h2 className="mt-1 font-serif text-2xl font-semibold text-[#17324D] dark:text-[#E9DED5]">
-              {initialPlace ? initialPlace.name : 'Catat Tempat ke SQLite Lokal'}
+              {initialPlace ? initialPlace.name : 'Catat Toko / Tempat Baru'}
             </h2>
           </div>
           <button
@@ -135,6 +227,100 @@ export function PlaceEditorModal({
             <X className="h-4 w-4" />
           </button>
         </div>
+
+        {/* Mode Switcher when Adding New Place */}
+        {!initialPlace && (
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setEntryMode('manual')}
+              className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition-colors ${
+                entryMode === 'manual'
+                  ? 'bg-[#2463A6] text-white dark:bg-[#682A30] dark:text-[#E9DED5]'
+                  : 'border border-[#B8E0FA] bg-[#F1F8FF] text-[#4B6B8A] dark:border-[#E9DED5]/[0.12] dark:bg-[#140F13] dark:text-[#A6978E]'
+              }`}
+            >
+              <PencilLine className="h-3.5 w-3.5" />
+              <span>Input Manual</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setEntryMode('link')}
+              className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition-colors ${
+                entryMode === 'link'
+                  ? 'bg-[#2463A6] text-white dark:bg-[#682A30] dark:text-[#E9DED5]'
+                  : 'border border-[#B8E0FA] bg-[#F1F8FF] text-[#4B6B8A] dark:border-[#E9DED5]/[0.12] dark:bg-[#140F13] dark:text-[#A6978E]'
+              }`}
+            >
+              <Link2 className="h-3.5 w-3.5" />
+              <span>Dari Link Video / Web (AI Lokal)</span>
+            </button>
+          </div>
+        )}
+
+        {/* AI Local Video/Link Extraction Panel */}
+        {!initialPlace && entryMode === 'link' && (
+          <div className="mt-4 space-y-3 rounded-2xl border border-[#9FD0F6] bg-[#F1F8FF]/85 p-4 dark:border-[#C48650]/30 dark:bg-[#140F13]">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#2463A6] dark:text-[#C48650]">
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>Ekstrak Otomatis dengan Local AI (Qwen3.5 4B)</span>
+            </div>
+            <p className="text-[11px] leading-relaxed text-[#4B6B8A] dark:text-[#B4A49B]">
+              Tempel link TikTok, Instagram, YouTube, atau website. AI lokal membaca metadata publik (tanpa mengunduh video) dan mengisi form di bawah otomatis untuk Anda tinjau sebelum disimpan.
+            </p>
+            <input
+              type="url"
+              value={videoUrlInput}
+              onChange={(e) => setVideoUrlInput(e.target.value)}
+              placeholder="https://www.tiktok.com/... atau https://www.instagram.com/reel/..."
+              className="block w-full rounded-xl border border-[#B8E0FA] bg-white px-3.5 py-2 text-xs text-[#17324D] dark:border-[#E9DED5]/[0.12] dark:bg-[#191316] dark:text-[#E9DED5]"
+            />
+            <textarea
+              rows={2}
+              value={videoCaptionInput}
+              onChange={(e) => setVideoCaptionInput(e.target.value)}
+              placeholder="Caption / catatan tambahan dari video (opsional, membantu bila metadata platform dibatasi)..."
+              className="block w-full rounded-xl border border-[#B8E0FA] bg-white px-3.5 py-2 text-xs text-[#17324D] dark:border-[#E9DED5]/[0.12] dark:bg-[#191316] dark:text-[#E9DED5]"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                disabled={analyzingLink}
+                onClick={() => void handleAnalyzeLink()}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#2463A6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1D538E] disabled:opacity-50 dark:bg-[#682A30] dark:text-[#E9DED5]"
+              >
+                <Sparkles className={`h-3.5 w-3.5 ${analyzingLink ? 'animate-spin' : ''}`} />
+                <span>{analyzingLink ? 'AI Lokal menganalisa...' : 'Analisa Link dengan AI Lokal'}</span>
+              </button>
+            </div>
+
+            {linkStatusNote && (
+              <p className="rounded-xl bg-white/90 px-3 py-2 text-[11px] leading-relaxed text-[#17324D] dark:bg-[#191316] dark:text-[#E9DED5]">
+                {linkStatusNote}
+              </p>
+            )}
+
+            {extractedCandidates.length > 1 && (
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-semibold text-[#2463A6] dark:text-[#C48650]">
+                  Pilih salah satu tempat yang terdeteksi dari video:
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {extractedCandidates.map((cand, idx) => (
+                    <button
+                      key={`${cand.name}-${idx}`}
+                      type="button"
+                      onClick={() => applyCandidateToForm(cand, videoUrlInput.trim())}
+                      className="rounded-full border border-[#9FD0F6] bg-white px-3 py-1 text-[11px] font-medium text-[#17324D] hover:bg-[#E5F4FF] dark:border-[#C48650]/40 dark:bg-[#261419] dark:text-[#E9DED5]"
+                    >
+                      {idx + 1}. {cand.name || 'Tempat'} ({cand.cityName || '?'})
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -307,7 +493,7 @@ export function DeletePlaceDialog({ place, onClose, onConfirmDelete }: DeletePla
           Hapus &ldquo;{place.name}&rdquo;?
         </h3>
         <p className="mt-2 text-xs leading-relaxed text-[#4B6B8A] dark:text-[#B4A49B]">
-          Sumber dan catatan yang hanya terkait dengan tempat ini ikut dihapus. Pengetahuan bersama yang terkait tempat lain tetap aman. Salinan backup harian lama tetap ada hingga masa retensi habis.
+          Sumber dan catatan yang hanya terkait dengan tempat ini ikut dihapus. Pengetahuan bersama yang terkait tempat lain tetap aman.
         </p>
 
         <div className="mt-4">

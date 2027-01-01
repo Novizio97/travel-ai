@@ -266,7 +266,7 @@ export function App() {
       const c = getCityBySlug(allCities, route.returnCitySlug);
       return c ? `Back to ${c.name}` : 'Back to City';
     }
-    if (route.returnTo === 'collection' || route.returnTo === 'saved') return 'Back to Saved Places';
+    if (route.returnTo === 'collection' || route.returnTo === 'saved') return 'Back to Recommendation Place';
     if (route.returnTo === 'discovery') return 'Back to Ask TRAVEL AI';
     if (route.returnTo === 'trips') return 'Back to Plan Trip';
     return 'Back to Explore';
