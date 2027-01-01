@@ -259,6 +259,14 @@ def create_app(custom_settings: Settings | None = None, *, start_workers: bool =
                 "enabled": settings.web_search_enabled,
                 "policy": "free-only / fail-closed",
             },
+            "autoEnrich": {
+                "enabled": settings.auto_enrich_enabled,
+                "intervalMinutes": settings.auto_enrich_interval_minutes,
+                "batchSize": settings.auto_enrich_batch_size,
+                "lastRunAt": worker.last_auto_enrich_at,
+                "totalRuns": worker.auto_enrich_runs,
+                "totalEnriched": worker.auto_enrich_total_updated,
+            },
             "telegram": {
                 "configured": settings.telegram_configured(),
                 "status": telegram_bot.status_message,

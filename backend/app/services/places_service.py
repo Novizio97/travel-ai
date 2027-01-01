@@ -51,8 +51,22 @@ DEFAULT_CITY_IMAGES = {
     "bangkok": "/src/assets/images/nico_city_bangkok_1798683938475.jpg",
     "taipei": "/src/assets/images/nico_city_taipei_1798683939383.jpg",
     "singapore": "/src/assets/images/nico_city_singapore_1798683938813.jpg",
-    "kyoto": "/src/assets/images/travel_login_editorial_1798638418877.jpg",
-    "fukuoka": "/src/assets/images/nico_city_tokyo_1798683938481.jpg",
+    "osaka": "/src/assets/images/city_osaka.jpg",
+    "kyoto": "/src/assets/images/city_kyoto.jpg",
+    "fukuoka": "/src/assets/images/city_fukuoka.jpg",
+    "sapporo": "/src/assets/images/city_sapporo.jpg",
+    "yokohama": "/src/assets/images/city_yokohama.jpg",
+    "hong-kong": "/src/assets/images/city_hong_kong.jpg",
+    "kuala-lumpur": "/src/assets/images/city_kuala_lumpur.jpg",
+    "penang": "/src/assets/images/city_penang.jpg",
+    "hanoi": "/src/assets/images/city_hanoi.jpg",
+    "ho-chi-minh-city": "/src/assets/images/city_hcmc.jpg",
+    "da-nang": "/src/assets/images/city_danang.jpg",
+    "bali": "/src/assets/images/city_bali.jpg",
+    "yogyakarta": "/src/assets/images/city_jogja.jpg",
+    "jogja": "/src/assets/images/city_jogja.jpg",
+    "bandung": "/src/assets/images/city_bandung.jpg",
+    "jakarta": "/src/assets/images/city_jakarta.jpg",
     "kawasaki": "/src/assets/images/nico_hero_asia_twilight_1798683936653.jpg",
 }
 FALLBACK_COVER_IMAGE = "/src/assets/images/nico_hero_asia_twilight_1798683936653.jpg"
@@ -122,6 +136,12 @@ def _default_cover_for_city(city_slug: str, country_slug: str) -> str:
         return DEFAULT_CITY_IMAGES["taipei"]
     if country_slug == "singapore":
         return DEFAULT_CITY_IMAGES["singapore"]
+    if country_slug == "malaysia":
+        return DEFAULT_CITY_IMAGES["kuala-lumpur"]
+    if country_slug == "vietnam":
+        return DEFAULT_CITY_IMAGES["hanoi"]
+    if country_slug == "indonesia":
+        return DEFAULT_CITY_IMAGES["bali"]
     return FALLBACK_COVER_IMAGE
 
 

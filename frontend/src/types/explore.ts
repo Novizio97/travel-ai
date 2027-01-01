@@ -294,6 +294,14 @@ export interface SystemStatus {
     enabled: boolean;
     policy: string;
   };
+  autoEnrich?: {
+    enabled: boolean;
+    intervalMinutes: number;
+    batchSize: number;
+    lastRunAt: string | null;
+    totalRuns: number;
+    totalEnriched: number;
+  };
   telegram: {
     configured: boolean;
     status: string;

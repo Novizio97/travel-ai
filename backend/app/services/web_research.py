@@ -47,22 +47,8 @@ async def fetch_public_url_metadata(url: str, settings: Settings) -> dict[str, A
 
     try:
         async with httpx.AsyncClient(
-            timeout=15.0, follow_redirects=True, max_redirects=5
+            timeout=15.0, follow_redirects=True, max_redirects=6
         ) as client:
-            # For TikTok, try official public oEmbed endpoint first (metadata only, no video download)
-            oembed_data: dict[str, Any] = {}
-            if "tiktok.com" in url.lower():
-                try:
-                    oe = await client.get(
-                        "https://www.tiktok.com/oembed",
-                        params={"url": url},
-                        headers=headers,
-                    )
-                    if oe.status_code == 200:
-                        oembed_data = oe.json()
-                except Exception:
-                    pass
-
             resp = await client.get(url, headers=headers)
             final_url = str(resp.url)
             ok_final, canon_final, err_final = validate_public_url(final_url)
@@ -77,31 +63,53 @@ async def fetch_public_url_metadata(url: str, settings: Settings) -> dict[str, A
                     "error": f"Redirect tidak diizinkan: {err_final}",
                 }
 
+            # For TikTok, call official public oEmbed AFTER following vt.tiktok.com redirect
+            oembed_data: dict[str, Any] = {}
+            if "tiktok.com" in final_url.lower():
+                try:
+                    oe = await client.get(
+                        "https://www.tiktok.com/oembed",
+                        params={"url": canon_final or final_url},
+                        headers=headers,
+                    )
+                    if oe.status_code == 200:
+                        oembed_data = oe.json()
+                except Exception:
+                    pass
+
             html = resp.text[:250_000]
             soup = BeautifulSoup(html, "html.parser")
-            title = (
+            raw_title = (
                 oembed_data.get("title")
                 or _meta(soup, "og:title")
                 or (soup.title.string.strip() if soup.title and soup.title.string else "")
             )
+            title = "" if raw_title.strip().lower() in ("tiktok - make your day", "instagram", "login • instagram") else raw_title
             description = (
                 _meta(soup, "og:description")
                 or _meta(soup, "description")
                 or ""
             )
             author = oembed_data.get("author_name") or _meta(soup, "author") or ""
+            if not author and "tiktok.com/@" in final_url.lower():
+                m_author = re.search(r"tiktok\.com/@([A-Za-z0-9._-]+)", final_url, re.IGNORECASE)
+                if m_author:
+                    author = f"@{m_author.group(1)}"
 
-            # Detect login/captcha wall honestly without trying to bypass
+            # Detect login/captcha wall or empty TikTok shell honestly without trying to bypass
             lower_html = html.lower()
-            blocked_wall = any(
-                marker in lower_html
-                for marker in (
-                    "captcha",
-                    "verify you are human",
-                    "log in to instagram",
-                    "login • instagram",
-                    "sign in to continue",
+            blocked_wall = (
+                any(
+                    marker in lower_html
+                    for marker in (
+                        "captcha",
+                        "verify you are human",
+                        "log in to instagram",
+                        "login • instagram",
+                        "sign in to continue",
+                    )
                 )
+                or (restricted and not title and not description)
             )
 
             snippet_parts = [p for p in [title, description] if p]
@@ -186,10 +194,11 @@ async def search_web_free(
         "Accept": "text/html,application/json;q=0.9,*/*;q=0.8",
     }
     results: list[dict[str, Any]] = []
-    provider = "duckduckgo_html"
+    provider = "wikipedia_search"
 
-    try:
-        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
+    async with httpx.AsyncClient(timeout=12.0, follow_redirects=True) as client:
+        # 1. Try DuckDuckGo HTML first (works where not ISP-blocked)
+        try:
             resp = await client.post(
                 "https://html.duckduckgo.com/html/",
                 data={"q": clean_query},
@@ -211,43 +220,49 @@ async def search_web_free(
                                 "title": title[:200],
                                 "url": href,
                                 "snippet": snippet[:400],
-                                "provider": provider,
+                                "provider": "duckduckgo_html",
                             }
                         )
-            if not results:
-                # Secondary free public provider: Wikipedia OpenSearch (no key, non-commercial)
-                provider = "wikipedia_opensearch"
+                if results:
+                    provider = "duckduckgo_html"
+        except Exception:
+            pass
+
+        # 2. Reliable free public fallback: Wikipedia Search API (with compliant User-Agent)
+        if not results:
+            try:
                 w_resp = await client.get(
                     "https://en.wikipedia.org/w/api.php",
                     params={
-                        "action": "opensearch",
-                        "search": clean_query,
-                        "limit": limit,
-                        "namespace": 0,
+                        "action": "query",
+                        "list": "search",
+                        "srsearch": clean_query,
+                        "srlimit": limit,
                         "format": "json",
                     },
                     headers=headers,
                 )
                 if w_resp.status_code == 200:
-                    payload = w_resp.json()
-                    if isinstance(payload, list) and len(payload) >= 4:
-                        titles, descs, urls = payload[1], payload[2], payload[3]
-                        for t, d, u in zip(titles, descs, urls):
+                    provider = "wikipedia_search"
+                    for item in (w_resp.json().get("query") or {}).get("search", [])[:limit]:
+                        title = str(item.get("title") or "").strip()
+                        raw_snip = BeautifulSoup(str(item.get("snippet") or ""), "html.parser").get_text(" ", strip=True)
+                        if title:
                             results.append(
                                 {
-                                    "title": str(t)[:200],
-                                    "url": str(u),
-                                    "snippet": str(d)[:400],
+                                    "title": title[:200],
+                                    "url": f"https://en.wikipedia.org/wiki/{quote_plus(title.replace(' ', '_'))}",
+                                    "snippet": raw_snip[:400],
                                     "provider": provider,
                                 }
                             )
-    except Exception as exc:
-        return {
-            "available": False,
-            "provider": None,
-            "results": [],
-            "notice": f"Pencarian web gratis tidak tersedia saat ini ({type(exc).__name__}). Informasi terbaru belum dapat diperiksa.",
-        }
+            except Exception as exc:
+                return {
+                    "available": False,
+                    "provider": None,
+                    "results": [],
+                    "notice": f"Pencarian web gratis tidak tersedia saat ini ({type(exc).__name__}). Informasi terbaru belum dapat diperiksa.",
+                }
 
     if not results:
         return {

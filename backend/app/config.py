@@ -54,9 +54,14 @@ class Settings(BaseSettings):
     whisper_max_file_mb: int = 50
 
     web_search_enabled: bool = True
-    web_user_agent: str = "TravelAI-LocalPersonalAssistant/1.0 (local-only; non-commercial)"
+    web_user_agent: str = "TravelAILocalApp/1.0 (https://github.com/local/travel-ai; personal-travel-catalog)"
     geocode_enabled: bool = True
     routing_enabled: bool = True
+
+    # Periodic idle-only Local AI enrichment (safe for ROG Ally shared RAM)
+    auto_enrich_enabled: bool = True
+    auto_enrich_interval_minutes: int = 30
+    auto_enrich_batch_size: int = 2
 
     telegram_bot_token: str = ""
     telegram_allowed_group_id: str = ""

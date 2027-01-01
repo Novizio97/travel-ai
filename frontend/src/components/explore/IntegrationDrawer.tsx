@@ -124,6 +124,23 @@ export function IntegrationDrawer({ isOpen, onClose, onToast }: IntegrationDrawe
 
             <div className="rounded-2xl border border-[#B8E0FA] bg-white/95 p-4 dark:border-[#E9DED5]/[0.09] dark:bg-[#191316]">
               <p className="font-semibold text-[#17324D] dark:text-[#E9DED5]">
+                Auto-Enrich Berkala AI Lokal:{' '}
+                {status.autoEnrich?.enabled ? 'Aktif' : 'Nonaktif'}
+              </p>
+              <p className="mt-1 text-[#4B6B8A] dark:text-[#B4A49B]">
+                Setiap {status.autoEnrich?.intervalMinutes ?? 30} menit saat antrean kosong (
+                {status.autoEnrich?.batchSize ?? 2} tempat per siklus) menggunakan OSM Overpass +
+                Wikipedia + Qwen3.5 4B.
+              </p>
+              <p className="mt-1 text-[11px] text-[#58738D] dark:text-[#A6978E]">
+                Siklus berjalan: {status.autoEnrich?.totalRuns ?? 0} · Diperbarui:{' '}
+                {status.autoEnrich?.totalEnriched ?? 0} tempat
+                {status.autoEnrich?.lastRunAt ? ` · Terakhir: ${status.autoEnrich.lastRunAt.slice(0, 16)}` : ''}
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-[#B8E0FA] bg-white/95 p-4 dark:border-[#E9DED5]/[0.09] dark:bg-[#191316]">
+              <p className="font-semibold text-[#17324D] dark:text-[#E9DED5]">
                 Telegram Group Bot: {status.telegram.configured ? 'Configured' : 'Idle'}
               </p>
               <p className="mt-1 text-[#4B6B8A] dark:text-[#B4A49B]">{status.telegram.status}</p>

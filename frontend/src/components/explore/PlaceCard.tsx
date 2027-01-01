@@ -30,8 +30,15 @@ export function PlaceCard({
         : 'aspect-[4/3]';
 
   const primarySource = place.sources[0]?.platform ?? null;
+  const fallbackContext = [
+    place.category ?? 'Tempat',
+    place.district ? `di ${place.district}, ${place.cityName}` : `di ${place.cityName}`,
+    place.foodType ? `· ${place.foodType}` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
   const displaySubtitle =
-    place.shortDescription || place.foodType || place.address || null;
+    place.shortDescription || place.description || place.foodType || place.address || fallbackContext;
 
   return (
     <article className="group flex h-full flex-col rounded-2xl border border-[#B8E0FA]/95 bg-[#F1F8FF]/94 p-2.5 shadow-[0_10px_26px_rgba(36,99,166,0.10)] transition-all duration-300 ease-out hover:-translate-y-1.5 hover:border-[#3987D8] hover:bg-white hover:shadow-[0_20px_40px_rgba(36,99,166,0.19)] dark:rounded-2xl dark:border-[#E9DED5]/[0.09] dark:bg-[#191316]/90 dark:p-2.5 dark:shadow-[0_12px_30px_rgba(0,0,0,0.45)] dark:hover:-translate-y-1 dark:hover:border-[#C48650]/40 dark:hover:bg-[#221519] dark:hover:shadow-[0_18px_42px_rgba(0,0,0,0.60)]">

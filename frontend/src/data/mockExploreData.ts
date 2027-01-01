@@ -13,11 +13,26 @@ export const EXPLORE_IMAGES = {
   heroAsia: new URL('../assets/images/nico_hero_asia_twilight_1798683936653.jpg', import.meta.url)
     .href,
   tokyo: new URL('../assets/images/nico_city_tokyo_1798683938481.jpg', import.meta.url).href,
+  osaka: new URL('../assets/images/city_osaka.jpg', import.meta.url).href,
+  kyoto: new URL('../assets/images/city_kyoto.jpg', import.meta.url).href,
+  fukuoka: new URL('../assets/images/city_fukuoka.jpg', import.meta.url).href,
+  sapporo: new URL('../assets/images/city_sapporo.jpg', import.meta.url).href,
+  yokohama: new URL('../assets/images/city_yokohama.jpg', import.meta.url).href,
   seoul: new URL('../assets/images/nico_city_seoul_1798683937463.jpg', import.meta.url).href,
   bangkok: new URL('../assets/images/nico_city_bangkok_1798683938475.jpg', import.meta.url).href,
   taipei: new URL('../assets/images/nico_city_taipei_1798683939383.jpg', import.meta.url).href,
   singapore: new URL('../assets/images/nico_city_singapore_1798683938813.jpg', import.meta.url)
     .href,
+  hongKong: new URL('../assets/images/city_hong_kong.jpg', import.meta.url).href,
+  kualaLumpur: new URL('../assets/images/city_kuala_lumpur.jpg', import.meta.url).href,
+  penang: new URL('../assets/images/city_penang.jpg', import.meta.url).href,
+  hanoi: new URL('../assets/images/city_hanoi.jpg', import.meta.url).href,
+  hcmc: new URL('../assets/images/city_hcmc.jpg', import.meta.url).href,
+  danang: new URL('../assets/images/city_danang.jpg', import.meta.url).href,
+  bali: new URL('../assets/images/city_bali.jpg', import.meta.url).href,
+  jogja: new URL('../assets/images/city_jogja.jpg', import.meta.url).href,
+  bandung: new URL('../assets/images/city_bandung.jpg', import.meta.url).href,
+  jakarta: new URL('../assets/images/city_jakarta.jpg', import.meta.url).href,
   kyotoAlley: new URL('../assets/images/travel_login_editorial_1798638418877.jpg', import.meta.url)
     .href,
 } as const;
@@ -70,8 +85,32 @@ export const MOCK_COUNTRIES: CountryItem[] = [
     name: 'Japan',
     regionLabel: 'East Asia',
     shortDescription: 'Backstreet ramen counters, quiet heritage alleys, and neighborhood dining.',
-    coverImage: EXPLORE_IMAGES.heroAsia,
-    featuredCitySlugs: ['tokyo', 'fukuoka', 'kawasaki', 'kyoto'],
+    coverImage: EXPLORE_IMAGES.tokyo,
+    featuredCitySlugs: ['tokyo', 'osaka', 'kyoto', 'fukuoka', 'sapporo', 'yokohama', 'kawasaki'],
+  },
+  {
+    slug: 'indonesia',
+    name: 'Indonesia',
+    regionLabel: 'Southeast Asia',
+    shortDescription: 'Island sunsets, cultural temples, highland coffee retreats, and vibrant culinary cities.',
+    coverImage: EXPLORE_IMAGES.bali,
+    featuredCitySlugs: ['bali', 'yogyakarta', 'bandung', 'jakarta'],
+  },
+  {
+    slug: 'malaysia',
+    name: 'Malaysia',
+    regionLabel: 'Southeast Asia',
+    shortDescription: 'Iconic skyline towers, heritage street art quarters, and legendary hawker fare.',
+    coverImage: EXPLORE_IMAGES.kualaLumpur,
+    featuredCitySlugs: ['kuala-lumpur', 'penang'],
+  },
+  {
+    slug: 'vietnam',
+    name: 'Vietnam',
+    regionLabel: 'Southeast Asia',
+    shortDescription: 'Lakeside old quarters, coastal bridges, specialty egg coffee, and bustling night streets.',
+    coverImage: EXPLORE_IMAGES.hanoi,
+    featuredCitySlugs: ['ho-chi-minh-city', 'hanoi', 'da-nang'],
   },
   {
     slug: 'south-korea',
@@ -109,14 +148,14 @@ export const MOCK_COUNTRIES: CountryItem[] = [
     slug: 'hong-kong',
     name: 'Hong Kong',
     regionLabel: 'East Asia',
-    shortDescription: 'Dense twilight alleys, waterfront promenades, and storied eateries.',
-    coverImage: EXPLORE_IMAGES.kyotoAlley,
+    shortDescription: 'Dense twilight alleys, Victoria Harbour vistas, and storied dim sum halls.',
+    coverImage: EXPLORE_IMAGES.hongKong,
     featuredCitySlugs: ['hong-kong'],
   },
 ];
 
 /**
- * Popular Asian cities (design examples) + real cities present in existing local seed data.
+ * Popular Asian cities with unique iconic landmark photography + cities in local collection.
  */
 export const MOCK_CITIES: CityItem[] = [
   {
@@ -125,8 +164,148 @@ export const MOCK_CITIES: CityItem[] = [
     countrySlug: 'japan',
     countryName: 'Japan',
     shortIntro:
-      'Intimate late-night counter dining, tucked-away coffee bars, and distinct neighborhood wards. Design example city ready for live TRAVEL AI data.',
+      'Intimate late-night counter dining, tucked-away coffee bars, and distinct neighborhood wards across Shibuya, Shinjuku, Ginza, and Asakusa.',
     coverImage: EXPLORE_IMAGES.tokyo,
+    isPopularExample: true,
+  },
+  {
+    slug: 'osaka',
+    name: 'Osaka',
+    countrySlug: 'japan',
+    countryName: 'Japan',
+    shortIntro:
+      'Neon-lit Dotonbori canals, Kuromon market bites, and lively street food and shopping quarters in Namba and Umeda.',
+    coverImage: EXPLORE_IMAGES.osaka,
+    isPopularExample: true,
+  },
+  {
+    slug: 'kyoto',
+    name: 'Kyoto',
+    countrySlug: 'japan',
+    countryName: 'Japan',
+    shortIntro:
+      'Historic wooden machiya lanes, Kiyomizu-dera hillside temples, matcha tea houses, and lantern-lit Gion streets.',
+    coverImage: EXPLORE_IMAGES.kyoto,
+    isPopularExample: true,
+  },
+  {
+    slug: 'fukuoka',
+    name: 'Fukuoka',
+    countrySlug: 'japan',
+    countryName: 'Japan',
+    shortIntro:
+      'Kyushu coastal hub famous for Hakata tonkotsu ramen, riverside yatai stalls, and laid-back Tenjin shopping alleys.',
+    coverImage: EXPLORE_IMAGES.fukuoka,
+    isPopularExample: true,
+  },
+  {
+    slug: 'sapporo',
+    name: 'Sapporo',
+    countrySlug: 'japan',
+    countryName: 'Japan',
+    shortIntro:
+      'Hokkaido capital known for Susukino night dining, miso ramen, fresh dairy desserts, and snowy winter avenues.',
+    coverImage: EXPLORE_IMAGES.sapporo,
+    isPopularExample: true,
+  },
+  {
+    slug: 'yokohama',
+    name: 'Yokohama',
+    countrySlug: 'japan',
+    countryName: 'Japan',
+    shortIntro:
+      'Minato Mirai bayfront skyline, Red Brick Warehouse promenades, and Japan’s largest Chinatown culinary district.',
+    coverImage: EXPLORE_IMAGES.yokohama,
+    isPopularExample: true,
+  },
+  {
+    slug: 'bali',
+    name: 'Bali',
+    countrySlug: 'indonesia',
+    countryName: 'Indonesia',
+    shortIntro:
+      'Cliffside sea temples, Ubud rice terraces, Canggu specialty cafes, and beach sunset clubs across the Island of the Gods.',
+    coverImage: EXPLORE_IMAGES.bali,
+    isPopularExample: true,
+  },
+  {
+    slug: 'yogyakarta',
+    name: 'Yogyakarta',
+    countrySlug: 'indonesia',
+    countryName: 'Indonesia',
+    shortIntro:
+      'Cultural heart of Java featuring Prambanan & Borobudur heritage, Malioboro batik lanes, and cozy artisan coffee spots.',
+    coverImage: EXPLORE_IMAGES.jogja,
+    isPopularExample: true,
+  },
+  {
+    slug: 'bandung',
+    name: 'Bandung',
+    countrySlug: 'indonesia',
+    countryName: 'Indonesia',
+    shortIntro:
+      'Cool highland city famed for Gedung Sate heritage, Braga cafe strips, creative fashion outlets, and Sundanese dining.',
+    coverImage: EXPLORE_IMAGES.bandung,
+    isPopularExample: true,
+  },
+  {
+    slug: 'jakarta',
+    name: 'Jakarta',
+    countrySlug: 'indonesia',
+    countryName: 'Indonesia',
+    shortIntro:
+      'Dynamic metropolis blending Bundaran HI skylines, Senopati & Kemang dining scenes, and historic Kota Tua quarters.',
+    coverImage: EXPLORE_IMAGES.jakarta,
+    isPopularExample: true,
+  },
+  {
+    slug: 'kuala-lumpur',
+    name: 'Kuala Lumpur',
+    countrySlug: 'malaysia',
+    countryName: 'Malaysia',
+    shortIntro:
+      'Petronas Twin Towers skyline, Bukit Bintang shopping avenues, Petaling Street heritage, and late-night Jalan Alor eats.',
+    coverImage: EXPLORE_IMAGES.kualaLumpur,
+    isPopularExample: true,
+  },
+  {
+    slug: 'penang',
+    name: 'Penang',
+    countrySlug: 'malaysia',
+    countryName: 'Malaysia',
+    shortIntro:
+      'UNESCO-listed George Town shophouses, vibrant street murals, coastal cafes, and Malaysia’s most celebrated hawker food.',
+    coverImage: EXPLORE_IMAGES.penang,
+    isPopularExample: true,
+  },
+  {
+    slug: 'ho-chi-minh-city',
+    name: 'Ho Chi Minh City',
+    countrySlug: 'vietnam',
+    countryName: 'Vietnam',
+    shortIntro:
+      'Energetic Saigon boulevards, hidden apartment cafes, Ben Thanh markets, and aromatic southern Vietnamese cuisine.',
+    coverImage: EXPLORE_IMAGES.hcmc,
+    isPopularExample: true,
+  },
+  {
+    slug: 'hanoi',
+    name: 'Hanoi',
+    countrySlug: 'vietnam',
+    countryName: 'Vietnam',
+    shortIntro:
+      'Hoan Kiem Lake reflections, Old Quarter lantern alleys, iconic egg coffee shops, and traditional northern pho counters.',
+    coverImage: EXPLORE_IMAGES.hanoi,
+    isPopularExample: true,
+  },
+  {
+    slug: 'da-nang',
+    name: 'Da Nang',
+    countrySlug: 'vietnam',
+    countryName: 'Vietnam',
+    shortIntro:
+      'Golden coastal beaches, the illuminated Dragon Bridge over Han River, and easy access to Hoi An ancient town.',
+    coverImage: EXPLORE_IMAGES.danang,
     isPopularExample: true,
   },
   {
@@ -135,7 +314,7 @@ export const MOCK_CITIES: CityItem[] = [
     countrySlug: 'south-korea',
     countryName: 'South Korea',
     shortIntro:
-      'Minimalist concrete cafes in Seongsu, riverside twilight paths, and independent fashion lanes. Design example city ready for live TRAVEL AI data.',
+      'Minimalist concrete cafes in Seongsu, riverside twilight paths, and independent fashion lanes.',
     coverImage: EXPLORE_IMAGES.seoul,
     isPopularExample: true,
   },
@@ -145,7 +324,7 @@ export const MOCK_CITIES: CityItem[] = [
     countrySlug: 'thailand',
     countryName: 'Thailand',
     shortIntro:
-      'Chao Phraya sunset dining, lively street food pockets, and craft retail quarters. Design example city ready for live TRAVEL AI data.',
+      'Chao Phraya sunset dining, lively street food pockets, and craft retail quarters.',
     coverImage: EXPLORE_IMAGES.bangkok,
     isPopularExample: true,
   },
@@ -155,7 +334,7 @@ export const MOCK_CITIES: CityItem[] = [
     countrySlug: 'singapore',
     countryName: 'Singapore',
     shortIntro:
-      'Lush tropical architecture, heritage shophouse dining rows, and vibrant neighborhood haunts. Design example city ready for live TRAVEL AI data.',
+      'Lush tropical architecture, heritage shophouse dining rows, and vibrant neighborhood haunts.',
     coverImage: EXPLORE_IMAGES.singapore,
     isPopularExample: true,
   },
@@ -165,7 +344,7 @@ export const MOCK_CITIES: CityItem[] = [
     countrySlug: 'taiwan',
     countryName: 'Taiwan',
     shortIntro:
-      'Lantern-warm hillside tea houses, late-night culinary alleys, and relaxed urban trails. Design example city ready for live TRAVEL AI data.',
+      'Lantern-warm hillside tea houses, late-night culinary alleys, and relaxed urban trails.',
     coverImage: EXPLORE_IMAGES.taipei,
     isPopularExample: true,
   },
@@ -175,19 +354,9 @@ export const MOCK_CITIES: CityItem[] = [
     countrySlug: 'hong-kong',
     countryName: 'Hong Kong',
     shortIntro:
-      'Layered hillside neighborhoods, classic dim sum halls, and glowing evening corridors. Design example city ready for live TRAVEL AI data.',
-    coverImage: EXPLORE_IMAGES.kyotoAlley,
+      'Victoria Harbour twilight skyline, layered hillside neighborhoods, and classic dim sum halls.',
+    coverImage: EXPLORE_IMAGES.hongKong,
     isPopularExample: true,
-  },
-  {
-    slug: 'fukuoka',
-    name: 'Fukuoka',
-    countrySlug: 'japan',
-    countryName: 'Japan',
-    shortIntro:
-      'Kyushu coastal hub home to Hakata neighborhoods and personal saved places from your local collection.',
-    coverImage: EXPLORE_IMAGES.tokyo,
-    isPopularExample: false,
   },
   {
     slug: 'kawasaki',
@@ -197,16 +366,6 @@ export const MOCK_CITIES: CityItem[] = [
     shortIntro:
       'Greater Tokyo bayfront city connecting local neighborhood spots from your personal collection.',
     coverImage: EXPLORE_IMAGES.kyotoAlley,
-    isPopularExample: false,
-  },
-  {
-    slug: 'kyoto',
-    name: 'Kyoto',
-    countrySlug: 'japan',
-    countryName: 'Japan',
-    shortIntro:
-      'Historic wooden machiya lanes, quiet morning galleries, and lantern-lit evening streets.',
-    coverImage: EXPLORE_IMAGES.heroAsia,
     isPopularExample: false,
   },
 ];
@@ -246,6 +405,15 @@ function mapLegacyCountry(raw: string): { slug: string; name: string } {
   if (lower.includes('hong kong')) {
     return { slug: 'hong-kong', name: 'Hong Kong' };
   }
+  if (lower.includes('indonesia')) {
+    return { slug: 'indonesia', name: 'Indonesia' };
+  }
+  if (lower.includes('malaysia')) {
+    return { slug: 'malaysia', name: 'Malaysia' };
+  }
+  if (lower.includes('vietnam')) {
+    return { slug: 'vietnam', name: 'Vietnam' };
+  }
   const cleanName = raw.replace(/\s*\(contoh\)/i, '').trim() || 'Other';
   return { slug: slugify(cleanName) || 'other', name: cleanName };
 }
@@ -253,7 +421,9 @@ function mapLegacyCountry(raw: string): { slug: string; name: string } {
 function pickCityCoverImage(citySlug: string): string {
   const found = MOCK_CITIES.find((c) => c.slug === citySlug);
   if (found) return found.coverImage;
-  if (citySlug === 'bandung') return EXPLORE_IMAGES.seoul;
+  if (citySlug === 'bandung') return EXPLORE_IMAGES.bandung;
+  if (citySlug === 'jogja' || citySlug === 'yogyakarta') return EXPLORE_IMAGES.jogja;
+  if (citySlug === 'bali') return EXPLORE_IMAGES.bali;
   return EXPLORE_IMAGES.heroAsia;
 }
 

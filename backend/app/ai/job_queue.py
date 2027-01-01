@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import sqlite3
+import time
 from pathlib import Path
 from typing import Any
 
@@ -145,6 +146,10 @@ class SerialJobWorker:
         self._lock = asyncio.Lock()
         self._task: asyncio.Task[None] | None = None
         self.active_job_id: str | None = None
+        self._last_auto_enrich_monotonic: float = time.monotonic()
+        self.last_auto_enrich_at: str | None = None
+        self.auto_enrich_runs: int = 0
+        self.auto_enrich_total_updated: int = 0
 
     def start(self) -> None:
         if self._task and not self._task.done():
@@ -168,12 +173,54 @@ class SerialJobWorker:
                 processed = await self.process_next_job()
                 if not processed:
                     self._cleanup_expired_tmp_media()
+                    self._maybe_schedule_periodic_auto_enrich()
                     await asyncio.sleep(0.5)
             except asyncio.CancelledError:
                 break
             except Exception as exc:
                 logger.exception("Serial worker loop error: %s", exc)
                 await asyncio.sleep(1.0)
+
+    def _maybe_schedule_periodic_auto_enrich(self) -> None:
+        if not self.settings.auto_enrich_enabled:
+            return
+        interval_sec = max(300, int(self.settings.auto_enrich_interval_minutes) * 60)
+        now_mono = time.monotonic()
+        if (now_mono - self._last_auto_enrich_monotonic) < interval_sec:
+            return
+        avail = self.router._read_available_ram_mb()
+        if avail is not None and avail < 2800:
+            # Skip periodic background AI when ROG Ally RAM is busy
+            self._last_auto_enrich_monotonic = now_mono - interval_sec + 300
+            return
+        with get_conn(self.settings.db_path) as conn:
+            active = conn.execute(
+                "SELECT COUNT(*) AS c FROM jobs WHERE status IN ('pending', 'running')"
+            ).fetchone()["c"]
+            if active > 0:
+                return
+            candidate = conn.execute(
+                """
+                SELECT COUNT(*) AS c FROM places
+                WHERE (opening_hours IS NULL OR opening_hours = '')
+                   OR (address IS NULL OR address = '')
+                   OR (price_range IS NULL OR price_range = '')
+                   OR (LENGTH(COALESCE(short_description, '')) <= 30)
+                """
+            ).fetchone()["c"]
+            if candidate == 0:
+                self._last_auto_enrich_monotonic = now_mono
+                return
+            enqueue_job(
+                conn,
+                job_type="periodic_auto_enrich",
+                payload={"limit": self.settings.auto_enrich_batch_size, "actorLabel": "local-ai-scheduler"},
+                priority=95,
+                max_attempts=1,
+                created_by="local-ai-scheduler",
+            )
+            self._last_auto_enrich_monotonic = now_mono
+            logger.info("Scheduled periodic_auto_enrich job (batch=%d)", self.settings.auto_enrich_batch_size)
 
     def _cleanup_expired_tmp_media(self) -> None:
         tmp_dir = Path(self.settings.tmp_media_dir)
@@ -281,6 +328,8 @@ class SerialJobWorker:
             return await self._job_fetch_images_batch(payload)
         if job_type == "enrich_places_batch":
             return await self._job_enrich_places_batch(payload)
+        if job_type == "periodic_auto_enrich":
+            return await self._job_periodic_auto_enrich(payload)
         raise ValueError(f"Unknown job_type: {job_type}")
 
     async def _job_ai_discover(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -415,6 +464,27 @@ class SerialJobWorker:
         meta: dict[str, Any] = {}
         if url:
             meta = await fetch_public_url_metadata(url, self.settings)
+
+        # Fast, honest short-circuit when social video platform enforces a login/JS wall and user gave no extra caption
+        user_only_sent_url = (not raw_text) or (raw_text.strip() == url.strip())
+        if url and meta.get("blockedWall") and user_only_sent_url:
+            platform = meta.get("platform") or "Platform"
+            canon = meta.get("canonicalUrl") or url
+            author = meta.get("author")
+            author_note = f" (kreator {author})" if author else ""
+            return {
+                "places": [],
+                "metadata": meta,
+                "needsClarification": True,
+                "clarificationQuestion": (
+                    f"{platform} membatasi isi halaman {canon}{author_note} di balik login/anti-bot sehingga caption publik tidak tersedia. "
+                    "Travel AI tidak melewati login maupun mengunduh video. "
+                    "Silakan tempel caption/nama tempat dari video tersebut, atau unggah screenshot video agar AI lokal (Qwen3.5 Vision) dapat membacanya."
+                ),
+                "modelUsed": "metadata-guard",
+                "fallbackUsed": False,
+                "elapsedMs": 0,
+            }
 
         combined = "\n".join(
             p
@@ -667,7 +737,8 @@ class SerialJobWorker:
                    OR (opening_hours IS NULL OR opening_hours = '')
                    OR (price_range IS NULL OR price_range = '')
                    OR (lat IS NULL OR lng IS NULL)
-                ORDER BY added_order DESC
+                   OR (LENGTH(COALESCE(short_description, '')) <= 30)
+                ORDER BY COALESCE(last_checked_at, '') ASC, added_order DESC
                 LIMIT ?
                 """,
                 (limit,),
@@ -678,7 +749,13 @@ class SerialJobWorker:
         for pid in target_ids:
             with get_conn(self.settings.db_path) as conn:
                 res = await enrich_place_essential_details(
-                    conn, pid, self.settings, self.router, use_local_ai=True, actor_label=actor_label
+                    conn,
+                    pid,
+                    self.settings,
+                    self.router,
+                    use_local_ai=True,
+                    also_fetch_image=True,
+                    actor_label=actor_label,
                 )
             if res.get("updatedFields"):
                 enriched_count += 1
@@ -688,3 +765,14 @@ class SerialJobWorker:
             "enrichedCount": enriched_count,
             "modelUsed": self.settings.model_extraction,
         }
+
+    async def _job_periodic_auto_enrich(self, payload: dict[str, Any]) -> dict[str, Any]:
+        limit = max(1, min(5, int(payload.get("limit") or self.settings.auto_enrich_batch_size)))
+        actor_label = payload.get("actorLabel", "local-ai-scheduler")
+        res = await self._job_enrich_places_batch({"limit": limit, "actorLabel": actor_label})
+        self.last_auto_enrich_at = utc_now_iso()
+        self.auto_enrich_runs += 1
+        self.auto_enrich_total_updated += int(res.get("enrichedCount") or 0)
+        # Release extraction model from RAM after idle background cycle
+        await self.router.unload_model(self.settings.model_extraction)
+        return res
