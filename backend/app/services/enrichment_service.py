@@ -173,27 +173,74 @@ async def fetch_overpass_poi_details(
     }
 
 
+_TEMPLATE_DESC_PREFIXES = (
+    "akomodasi hotel",
+    "tempat makan / restoran",
+    "kafe (",
+    "kafe di kawasan",
+    "tempat belanja / toko",
+    "destinasi wisata & tempat unik",
+    "pengalaman lokal",
+    "rekomendasi tempat",
+)
+
+_PREV_FALLBACK_RE = re.compile(
+    r"^(?:Akomodasi hotel|Tempat makan / restoran|Kafe|Tempat belanja / toko|Destinasi wisata & tempat unik|Pengalaman lokal|Rekomendasi tempat)\s*(?:\(([^)]+)\))?\s*di kawasan",
+    re.IGNORECASE,
+)
+
+
+def _is_generic_or_short_description(desc: str) -> bool:
+    clean = (desc or "").strip()
+    if len(clean) <= 36:
+        return True
+    low = clean.lower()
+    if any(low.startswith(p) for p in _TEMPLATE_DESC_PREFIXES) and len(clean) <= 120:
+        return True
+    if "berada di sekitar area 9" in low or "tempat ini jam operasional tercatat" in low or "merupakan pilihan penginapan / akomodasi yang berlokasi di kawasan" in low:
+        return True
+    return False
+
+
+def _pick_clean_street_hint(address: str, loc_text: str) -> str | None:
+    if not address or len(address) < 12:
+        return None
+    if address.lower().startswith(("arisan", "small island")):
+        return None
+    for part in address.split(","):
+        p = part.strip()
+        if not p or len(p) < 4:
+            continue
+        if re.fullmatch(r"[\d\-〒\s]+", p):
+            continue
+        if p.lower() in loc_text.lower():
+            continue
+        return p[:60]
+    return None
+
+
 def build_factual_fallback_description(place: dict[str, Any], updates: dict[str, Any]) -> str | None:
     """
-    Create a concise, 100% factual 1-sentence Indonesian summary strictly from stored
-    place fields (category, existing brief note, foodType, district, city, country)
+    Create a natural, warm, 100% factual 1-2 sentence Indonesian description strictly from stored
+    place fields (name, category, existing brief note, foodType, district, city, country, hours, source)
     without inventing any unverified details.
     """
     existing = (place.get("description") or place.get("shortDescription") or "").strip()
-    if len(existing) >= 36:
+    if not _is_generic_or_short_description(existing):
         return None
 
+    name = (place.get("name") or "Tempat ini").strip()
     cat = place.get("category") or "Tempat"
     cat_id_map = {
-        "Hotel": "Akomodasi hotel",
-        "Restaurants": "Tempat makan / restoran",
-        "Cafes": "Kafe",
-        "Shopping": "Tempat belanja / toko",
-        "Attractions": "Destinasi wisata & tempat unik",
-        "Local Experiences": "Pengalaman lokal",
-        "Other": "Rekomendasi tempat",
+        "Hotel": "pilihan akomodasi",
+        "Restaurants": "tempat makan",
+        "Cafes": "kafe",
+        "Shopping": "toko & destinasi belanja",
+        "Attractions": "destinasi menarik",
+        "Local Experiences": "pengalaman lokal",
+        "Other": "rekomendasi tempat",
     }
-    cat_phrase = cat_id_map.get(cat, "Rekomendasi tempat")
+    cat_phrase = cat_id_map.get(cat, "rekomendasi tempat")
     district = (place.get("district") or "").strip()
     city = (place.get("cityName") or "").strip()
     country = (place.get("countryName") or "").strip()
@@ -202,31 +249,59 @@ def build_factual_fallback_description(place: dict[str, Any], updates: dict[str,
 
     food_type = (updates.get("food_type") or place.get("foodType") or "").strip()
     hours = (updates.get("opening_hours") or place.get("openingHours") or "").strip()
+    address = (updates.get("address") or place.get("address") or "").strip()
+    sources = place.get("sources") or []
+    src_platform = sources[0].get("platform") if sources and isinstance(sources[0], dict) else None
 
+    # Recover original concise Excel note if previously wrapped by old template
     note_clean = existing
-    if note_clean.lower() == (place.get("name") or "").strip().lower():
+    m_prev = _PREV_FALLBACK_RE.match(existing)
+    if m_prev:
+        note_clean = (m_prev.group(1) or "").strip()
+    elif (
+        any(existing.lower().startswith(p) for p in _TEMPLATE_DESC_PREFIXES)
+        or "merupakan pilihan penginapan / akomodasi" in existing.lower()
+        or existing.lower() == name.lower()
+    ):
         note_clean = ""
 
-    pieces: list[str] = []
+    # Sentence 1: natural identity + location
     if note_clean:
-        pieces.append(f"{cat_phrase} ({note_clean})")
+        s1 = (
+            f"{name} adalah {cat_phrase} ({note_clean}) yang berada di kawasan {loc_text}."
+            if loc_text
+            else f"{name} adalah {cat_phrase} ({note_clean})."
+        )
     elif food_type:
-        pieces.append(f"{cat_phrase} bertema {food_type}")
+        s1 = (
+            f"{name} merupakan {cat_phrase} bertema {food_type} di kawasan {loc_text}."
+            if loc_text
+            else f"{name} merupakan {cat_phrase} bertema {food_type}."
+        )
     else:
-        pieces.append(cat_phrase)
+        s1 = (
+            f"{name} merupakan {cat_phrase} yang berlokasi di kawasan {loc_text}."
+            if loc_text
+            else f"{name} merupakan {cat_phrase}."
+        )
 
-    if loc_text:
-        pieces[-1] = f"{pieces[-1]} di kawasan {loc_text}."
+    # Sentence 2: natural factual context strictly from verified stored fields
+    street_hint = _pick_clean_street_hint(address, loc_text)
+    if hours and street_hint:
+        s2 = f"Berada di sekitar {street_hint} dengan jam operasional tercatat {hours}."
+    elif hours and src_platform and src_platform != "Manual":
+        s2 = f"Memiliki jam operasional tercatat {hours} dan tersimpan dari referensi {src_platform}."
+    elif street_hint and src_platform and src_platform != "Manual":
+        s2 = f"Berada di sekitar {street_hint} dan tersimpan dari referensi {src_platform}."
+    elif street_hint:
+        s2 = f"Lokasinya berada di sekitar {street_hint} dengan pin peta yang dapat dibuka langsung."
+    elif src_platform and src_platform != "Manual":
+        s2 = f"Tersimpan dalam koleksi pribadi dari referensi {src_platform} dan siap dilengkapi detailnya oleh AI lokal."
     else:
-        pieces[-1] = f"{pieces[-1]}."
+        s2 = "Detail lokasi dan jam operasional dapat dilengkapi secara berkala oleh AI lokal."
 
-    if food_type and note_clean and food_type.lower() not in note_clean.lower():
-        pieces.append(f"Kategori sajian/fokus: {food_type}.")
-    if hours:
-        pieces.append(f"Jam operasional tercatat: {hours}.")
-
-    summary = " ".join(pieces).strip()
-    return summary[:280] if summary and summary != existing else None
+    summary = f"{s1} {s2}".strip()
+    return summary[:300] if summary and summary != existing else None
 
 
 async def resolve_maps_url_coordinates(
@@ -416,7 +491,7 @@ async def enrich_place_essential_details(
 
     # 5. Free web / Wikipedia search + Local Qwen3.5 4B extraction when fields or rich description are missing
     existing_desc = (place.get("description") or place.get("shortDescription") or "").strip()
-    needs_better_desc = len(existing_desc) <= 30
+    needs_better_desc = _is_generic_or_short_description(existing_desc)
     needs_web_fields = (
         any(
             not place.get(k) and db_k not in updates

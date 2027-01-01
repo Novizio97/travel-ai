@@ -12,17 +12,17 @@ import type { PlaceItem } from '../types/place';
 export const EXPLORE_IMAGES = {
   heroAsia: new URL('../assets/images/nico_hero_asia_twilight_1798683936653.jpg', import.meta.url)
     .href,
-  tokyo: new URL('../assets/images/nico_city_tokyo_1798683938481.jpg', import.meta.url).href,
+  japan: new URL('../assets/images/country_japan.jpg', import.meta.url).href,
+  tokyo: new URL('../assets/images/city_tokyo.jpg', import.meta.url).href,
   osaka: new URL('../assets/images/city_osaka.jpg', import.meta.url).href,
   kyoto: new URL('../assets/images/city_kyoto.jpg', import.meta.url).href,
   fukuoka: new URL('../assets/images/city_fukuoka.jpg', import.meta.url).href,
   sapporo: new URL('../assets/images/city_sapporo.jpg', import.meta.url).href,
   yokohama: new URL('../assets/images/city_yokohama.jpg', import.meta.url).href,
-  seoul: new URL('../assets/images/nico_city_seoul_1798683937463.jpg', import.meta.url).href,
-  bangkok: new URL('../assets/images/nico_city_bangkok_1798683938475.jpg', import.meta.url).href,
-  taipei: new URL('../assets/images/nico_city_taipei_1798683939383.jpg', import.meta.url).href,
-  singapore: new URL('../assets/images/nico_city_singapore_1798683938813.jpg', import.meta.url)
-    .href,
+  seoul: new URL('../assets/images/city_seoul.jpg', import.meta.url).href,
+  bangkok: new URL('../assets/images/city_bangkok.jpg', import.meta.url).href,
+  taipei: new URL('../assets/images/city_taipei.jpg', import.meta.url).href,
+  singapore: new URL('../assets/images/city_singapore.jpg', import.meta.url).href,
   hongKong: new URL('../assets/images/city_hong_kong.jpg', import.meta.url).href,
   kualaLumpur: new URL('../assets/images/city_kuala_lumpur.jpg', import.meta.url).href,
   penang: new URL('../assets/images/city_penang.jpg', import.meta.url).href,
@@ -32,6 +32,7 @@ export const EXPLORE_IMAGES = {
   bali: new URL('../assets/images/city_bali.jpg', import.meta.url).href,
   jogja: new URL('../assets/images/city_jogja.jpg', import.meta.url).href,
   bandung: new URL('../assets/images/city_bandung.jpg', import.meta.url).href,
+  hotel: new URL('../assets/images/category_hotel.jpg', import.meta.url).href,
   kyotoAlley: new URL('../assets/images/travel_login_editorial_1798638418877.jpg', import.meta.url)
     .href,
 } as const;
@@ -46,7 +47,7 @@ export const EXPLORE_CATEGORIES: Array<{
     id: 'Restaurants',
     label: 'Restaurants',
     subtitle: 'Counter ramen, local izakaya, and neighborhood dining.',
-    image: EXPLORE_IMAGES.tokyo,
+    image: EXPLORE_IMAGES.osaka,
   },
   {
     id: 'Cafes',
@@ -55,15 +56,21 @@ export const EXPLORE_CATEGORIES: Array<{
     image: EXPLORE_IMAGES.seoul,
   },
   {
+    id: 'Hotel',
+    label: 'Hotel',
+    subtitle: 'Boutique hotels, ryokan stays, and city apartments.',
+    image: EXPLORE_IMAGES.hotel,
+  },
+  {
     id: 'Shopping',
     label: 'Shopping',
     subtitle: 'Design markets, craft boutiques, and independent districts.',
-    image: EXPLORE_IMAGES.singapore,
+    image: EXPLORE_IMAGES.tokyo,
   },
   {
     id: 'Attractions',
     label: 'Attractions',
-    subtitle: 'Heritage quarters, lantern lanes, and riverside vistas.',
+    subtitle: 'Heritage quarters, iconic temples, and skyline vistas.',
     image: EXPLORE_IMAGES.bangkok,
   },
   {
@@ -84,7 +91,7 @@ export const MOCK_COUNTRIES: CountryItem[] = [
     name: 'Japan',
     regionLabel: 'East Asia',
     shortDescription: 'Backstreet ramen counters, quiet heritage alleys, and neighborhood dining.',
-    coverImage: EXPLORE_IMAGES.tokyo,
+    coverImage: EXPLORE_IMAGES.japan,
     featuredCitySlugs: ['tokyo', 'osaka', 'kyoto', 'fukuoka', 'sapporo', 'yokohama', 'kawasaki'],
   },
   {
@@ -354,7 +361,7 @@ export const MOCK_CITIES: CityItem[] = [
     countryName: 'Japan',
     shortIntro:
       'Greater Tokyo bayfront city connecting local neighborhood spots from your personal collection.',
-    coverImage: EXPLORE_IMAGES.kyotoAlley,
+    coverImage: EXPLORE_IMAGES.yokohama,
     isPopularExample: false,
   },
 ];

@@ -46,11 +46,11 @@ COUNTRY_ALIASES = {
 }
 
 DEFAULT_CITY_IMAGES = {
-    "tokyo": "/src/assets/images/nico_city_tokyo_1798683938481.jpg",
-    "seoul": "/src/assets/images/nico_city_seoul_1798683937463.jpg",
-    "bangkok": "/src/assets/images/nico_city_bangkok_1798683938475.jpg",
-    "taipei": "/src/assets/images/nico_city_taipei_1798683939383.jpg",
-    "singapore": "/src/assets/images/nico_city_singapore_1798683938813.jpg",
+    "tokyo": "/src/assets/images/city_tokyo.jpg",
+    "seoul": "/src/assets/images/city_seoul.jpg",
+    "bangkok": "/src/assets/images/city_bangkok.jpg",
+    "taipei": "/src/assets/images/city_taipei.jpg",
+    "singapore": "/src/assets/images/city_singapore.jpg",
     "osaka": "/src/assets/images/city_osaka.jpg",
     "kyoto": "/src/assets/images/city_kyoto.jpg",
     "fukuoka": "/src/assets/images/city_fukuoka.jpg",
@@ -66,9 +66,9 @@ DEFAULT_CITY_IMAGES = {
     "yogyakarta": "/src/assets/images/city_jogja.jpg",
     "jogja": "/src/assets/images/city_jogja.jpg",
     "bandung": "/src/assets/images/city_bandung.jpg",
-    "kawasaki": "/src/assets/images/nico_hero_asia_twilight_1798683936653.jpg",
+    "kawasaki": "/src/assets/images/city_yokohama.jpg",
 }
-FALLBACK_COVER_IMAGE = "/src/assets/images/nico_hero_asia_twilight_1798683936653.jpg"
+FALLBACK_COVER_IMAGE = "/src/assets/images/country_japan.jpg"
 
 
 def slugify(value: str) -> str:

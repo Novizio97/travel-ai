@@ -2,7 +2,7 @@ import { useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   ArrowLeft,
   Bookmark,
-  Check,
+  Building2,
   Clock,
   Compass,
   ExternalLink,
@@ -11,7 +11,10 @@ import {
   Pencil,
   Plus,
   Receipt,
+  ShoppingBag,
   Sparkles,
+  Tag,
+  Ticket,
   Trash2,
   Upload,
   Utensils,
@@ -197,10 +200,69 @@ export function PlaceDetailView({
 
   const reservationLabel =
     place.reservationRequired === 'yes'
-      ? 'Perlu reservasi'
+      ? place.category === 'Hotel'
+        ? 'Perlu booking / reservasi'
+        : 'Perlu reservasi'
       : place.reservationRequired === 'no'
         ? 'Tidak perlu reservasi'
         : null;
+
+  const detailMeta = (() => {
+    switch (place.category) {
+      case 'Hotel':
+        return {
+          typeIcon: <Building2 className="h-4 w-4" aria-hidden="true" />,
+          typeLabel: 'Tipe properti & reservasi',
+          typeUnavailable: 'Tipe properti/kamar dan status booking belum tercatat.',
+          hoursLabel: 'Jam operasional / Check-in',
+          hoursUnavailable: 'Jam check-in atau operasional belum terverifikasi.',
+          priceLabel: 'Kisaran tarif / malam',
+          priceUnavailable: 'Kisaran tarif penginapan belum tercatat.',
+        };
+      case 'Shopping':
+        return {
+          typeIcon: <ShoppingBag className="h-4 w-4" aria-hidden="true" />,
+          typeLabel: 'Jenis toko & kunjungan',
+          typeUnavailable: 'Jenis produk atau catatan kunjungan belum tercatat.',
+          hoursLabel: 'Jam buka',
+          hoursUnavailable: 'Jam buka toko belum terverifikasi.',
+          priceLabel: 'Kisaran harga',
+          priceUnavailable: 'Kisaran harga belum tercatat.',
+        };
+      case 'Attractions':
+      case 'Local Experiences':
+        return {
+          typeIcon: <Ticket className="h-4 w-4" aria-hidden="true" />,
+          typeLabel: 'Tipe destinasi & tiket / reservasi',
+          typeUnavailable: 'Tipe destinasi dan kebutuhan tiket/reservasi belum tercatat.',
+          hoursLabel: 'Jam operasional',
+          hoursUnavailable: 'Jam operasional belum terverifikasi.',
+          priceLabel: 'Tiket & kisaran biaya',
+          priceUnavailable: 'Informasi harga tiket/biaya belum tercatat.',
+        };
+      case 'Restaurants':
+      case 'Cafes':
+        return {
+          typeIcon: <Utensils className="h-4 w-4" aria-hidden="true" />,
+          typeLabel: 'Jenis sajian & reservasi',
+          typeUnavailable: 'Jenis sajian dan status reservasi belum tercatat.',
+          hoursLabel: 'Jam buka',
+          hoursUnavailable: 'Jam buka belum terverifikasi.',
+          priceLabel: 'Kisaran harga & menu',
+          priceUnavailable: 'Kisaran harga belum tercatat.',
+        };
+      default:
+        return {
+          typeIcon: <Tag className="h-4 w-4" aria-hidden="true" />,
+          typeLabel: 'Tipe tempat & reservasi',
+          typeUnavailable: 'Tipe tempat dan status reservasi belum tercatat.',
+          hoursLabel: 'Jam operasional',
+          hoursUnavailable: 'Jam operasional belum terverifikasi.',
+          priceLabel: 'Kisaran harga / biaya',
+          priceUnavailable: 'Kisaran harga belum tercatat.',
+        };
+    }
+  })();
 
   return (
     <div className="space-y-8 pb-16">
@@ -498,30 +560,32 @@ export function PlaceDetailView({
 
               <div className="mt-3 divide-y divide-[#D4ECFC] dark:divide-[#E9DED5]/[0.08]">
                 <MetadataRow
-                  icon={<Utensils className="h-4 w-4" aria-hidden="true" />}
-                  label="Food type & reservation"
+                  icon={detailMeta.typeIcon}
+                  label={detailMeta.typeLabel}
                   value={
-                    [place.foodType, reservationLabel].filter(Boolean).join(' · ') || null
+                    [place.category, place.foodType, reservationLabel]
+                      .filter(Boolean)
+                      .join(' · ') || null
                   }
-                  unavailableText="Jenis makanan dan status reservasi belum tercatat."
+                  unavailableText={detailMeta.typeUnavailable}
                 />
                 <MetadataRow
                   icon={<MapPin className="h-4 w-4" aria-hidden="true" />}
-                  label="Address"
+                  label="Alamat & lokasi"
                   value={place.address}
-                  unavailableText="Alamat belum tercatat."
+                  unavailableText="Alamat lengkap belum tercatat."
                 />
                 <MetadataRow
                   icon={<Clock className="h-4 w-4" aria-hidden="true" />}
-                  label="Opening hours"
+                  label={detailMeta.hoursLabel}
                   value={place.openingHours}
-                  unavailableText="Jam buka belum terverifikasi."
+                  unavailableText={detailMeta.hoursUnavailable}
                 />
                 <MetadataRow
                   icon={<Receipt className="h-4 w-4" aria-hidden="true" />}
-                  label="Menu & price information"
+                  label={detailMeta.priceLabel}
                   value={place.priceRange ?? place.menuPriceInfo}
-                  unavailableText="Kisaran harga belum tercatat."
+                  unavailableText={detailMeta.priceUnavailable}
                 />
               </div>
             </section>
