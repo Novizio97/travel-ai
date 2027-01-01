@@ -29,7 +29,7 @@ from app.services.image_finder import (
     find_public_image_for_place,
     save_uploaded_place_image,
 )
-from app.services.import_service import import_places_from_xlsx
+from app.services.import_service import import_places_from_xlsx, import_shopping_from_xlsx
 from app.services.knowledge_service import (
     create_knowledge_item,
     decide_knowledge_item,
@@ -55,6 +55,8 @@ from app.services.trip_service import (
     delete_shopping_item,
     delete_trip,
     enrich_shopping_item_info,
+    extract_shopping_item_from_url,
+    fetch_live_idr_rates,
     get_trip,
     list_shopping_items,
     list_trips,
@@ -959,7 +961,14 @@ def create_app(custom_settings: Settings | None = None, *, start_workers: bool =
             raise HTTPException(status_code=404, detail="Item itinerary tidak ditemukan.")
         return {"deleted": True, "trip": trip}
 
-    # ---------- Shopping List ----------
+    # ---------- Shopping List & Currency Helper ----------
+
+    @app.get("/api/currency/rates")
+    async def api_currency_rates(
+        refresh: bool = False,
+        session: dict[str, Any] = Depends(_require_auth),
+    ):
+        return await fetch_live_idr_rates(settings, force_refresh=refresh)
 
     @app.get("/api/shopping")
     def api_list_shopping(
@@ -969,6 +978,46 @@ def create_app(custom_settings: Settings | None = None, *, start_workers: bool =
     ):
         with get_conn(settings.db_path) as conn:
             return {"items": list_shopping_items(conn, trip_id=tripId, status_filter=status)}
+
+    @app.post("/api/shopping/extract-link")
+    async def api_extract_shopping_link(
+        payload: dict[str, Any],
+        session: dict[str, Any] = Depends(_require_auth),
+    ):
+        url = str(payload.get("url") or "").strip()
+        text = str(payload.get("text") or "").strip()
+        if not url and not text:
+            raise HTTPException(status_code=400, detail="Isi tautan TikTok/Instagram/Web atau catatan barang.")
+        if url:
+            ok, _, err = validate_public_url(url, resolve_dns=False)
+            if not ok:
+                raise HTTPException(status_code=400, detail=f"URL tidak valid: {err}")
+        return await extract_shopping_item_from_url(url, text, settings, router)
+
+    @app.post("/api/shopping/import-xlsx")
+    async def api_import_shopping_xlsx(
+        file: UploadFile = File(...),
+        defaultCountry: str = Form(default="Japan"),
+        session: dict[str, Any] = Depends(_require_auth),
+    ):
+        fname = (file.filename or "").lower()
+        if not fname.endswith(".xlsx"):
+            raise HTTPException(status_code=400, detail="Hanya berkas Excel (.xlsx) yang didukung.")
+        data = await file.read()
+        if len(data) > 15 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Ukuran berkas .xlsx maksimal 15 MB.")
+        try:
+            with get_conn(settings.db_path) as conn:
+                return import_shopping_from_xlsx(
+                    conn,
+                    data,
+                    filename=file.filename or "",
+                    default_country=defaultCountry.strip() or "Japan",
+                    actor_label=session["actorLabel"],
+                    actor_source=session["actorSource"],
+                )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
 
     @app.post("/api/shopping", status_code=201)
     def api_create_shopping(payload: dict[str, Any], session: dict[str, Any] = Depends(_require_auth)):

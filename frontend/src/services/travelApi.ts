@@ -329,6 +329,45 @@ export const travelApi = {
       modelUsed?: string;
       item: ShoppingItem;
     }>(`/api/shopping/${encodeURIComponent(id)}/enrich`, { method: 'POST' }),
+  extractShoppingFromLink: (url: string, text = '') =>
+    apiFetch<{
+      ok: boolean;
+      needsClarification?: boolean;
+      message?: string;
+      modelUsed?: string;
+      draft: {
+        itemName: string;
+        countryName: string;
+        storeName: string;
+        estimatedPrice: string;
+        notes: string;
+      } | null;
+    }>('/api/shopping/extract-link', {
+      method: 'POST',
+      body: JSON.stringify({ url, text }),
+    }),
+  importShoppingXlsx: (file: File, defaultCountry = 'Japan') => {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('defaultCountry', defaultCountry);
+    return apiFetch<{
+      ok: boolean;
+      sheets: string[];
+      createdCount: number;
+      mergedCount: number;
+      skippedCount: number;
+    }>('/api/shopping/import-xlsx', {
+      method: 'POST',
+      body: fd,
+    });
+  },
+  getCurrencyRates: (refresh = false) =>
+    apiFetch<{
+      live: boolean;
+      source: string;
+      updatedAt: string;
+      idrPerUnit: Record<string, number>;
+    }>(`/api/currency/rates?refresh=${refresh ? 'true' : 'false'}`),
 
   // Knowledge & Reviews & Telegram Drafts
   listKnowledge: async (): Promise<KnowledgeItem[]> => {

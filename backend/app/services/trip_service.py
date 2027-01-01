@@ -10,7 +10,12 @@ from app.ai.ollama_router import LocalAIRouter
 from app.config import Settings
 from app.db.database import log_audit, new_id, utc_now_iso
 from app.services.places_service import get_place, normalize_country, slugify
-from app.services.web_research import estimate_segment_route, haversine_km, search_web_free
+from app.services.web_research import (
+    estimate_segment_route,
+    fetch_public_url_metadata,
+    haversine_km,
+    search_web_free,
+)
 
 
 def parse_trip_cities(city_name: str) -> list[str]:
@@ -915,4 +920,152 @@ async def enrich_shopping_item_info(
             "createdAt": refreshed["created_at"],
             "updatedAt": refreshed["updated_at"],
         },
+    }
+
+
+async def extract_shopping_item_from_url(
+    url: str,
+    extra_text: str,
+    settings: Settings,
+    router: LocalAIRouter,
+) -> dict[str, Any]:
+    """
+    Extract a shopping / souvenir item from a public TikTok, Instagram, or website URL
+    using public metadata ONLY (no login bypass, no video download) + Local Qwen3.5 4B.
+    """
+    clean_url = (url or "").strip()
+    clean_note = (extra_text or "").strip()
+    meta: dict[str, Any] = {}
+    if clean_url:
+        meta = await fetch_public_url_metadata(clean_url, settings)
+
+    if clean_url and meta.get("blockedWall") and not clean_note:
+        return {
+            "ok": False,
+            "needsClarification": True,
+            "message": (
+                f"{meta.get('platform', 'Platform')} membatasi caption publik halaman ini. "
+                "Travel AI tidak melewati login/mengunduh video — silakan tempel sedikit caption/nama barang di kolom catatan."
+            ),
+            "metadata": meta,
+            "draft": None,
+        }
+
+    desc_text = (meta.get("description") or "").strip()
+    title_text = (meta.get("title") or "").strip()
+    parts = [
+        f"Catatan pengguna: {clean_note}" if clean_note else "",
+        f"URL: {meta.get('canonicalUrl') or clean_url}" if clean_url else "",
+        f"Kreator: {meta.get('author')}" if meta.get("author") else "",
+        f"Judul publik: {title_text}" if title_text and title_text not in desc_text else "",
+        f"Caption publik: {desc_text[:900]}" if desc_text else "",
+    ]
+    combined = "\n".join(p for p in parts if p)
+
+    system_prompt = (
+        "Kamu adalah extractor barang belanja & oleh-oleh Travel AI lokal (Qwen3.5 4B). "
+        "Ekstrak 1 barang / produk / oleh-oleh utama dari caption/metadata publik di bawah. "
+        "ATURAN KETAT: JANGAN menebak harga atau toko jika tidak disebut — isi string kosong '' bila tidak diketahui. "
+        "Kembalikan JSON ketat: "
+        '{"itemName": string, "countryName": string, "storeName": string, "estimatedPrice": string, "notes": string}'
+    )
+    ai_res = await router.chat_json(
+        task_type="extraction",
+        system_prompt=system_prompt,
+        user_prompt=combined or "Input kosong",
+        num_predict=300,
+    )
+    data = ai_res.get("data") or {}
+    item_name = str(data.get("itemName") or "").strip()
+    if not item_name or item_name.lower() in ("null", "none"):
+        return {
+            "ok": False,
+            "needsClarification": True,
+            "message": "Nama barang belum terbaca jelas dari metadata publik. Mohon tambahkan nama barang pada kolom catatan.",
+            "metadata": meta,
+            "draft": None,
+            "modelUsed": ai_res.get("modelUsed"),
+        }
+
+    def _clean(v: Any) -> str:
+        s = str(v or "").strip()
+        return "" if s.lower() in ("null", "none", "unknown", "n/a") else s
+
+    src_note = _clean(data.get("notes"))
+    if clean_url and meta.get("platform"):
+        src_ref = f"Sumber: {meta['platform']} ({meta.get('canonicalUrl') or clean_url})"
+        src_note = f"{src_note} · {src_ref}" if src_note else src_ref
+
+    return {
+        "ok": True,
+        "needsClarification": False,
+        "modelUsed": ai_res.get("modelUsed"),
+        "metadata": meta,
+        "draft": {
+            "itemName": item_name[:160],
+            "countryName": _clean(data.get("countryName")) or "Japan",
+            "storeName": _clean(data.get("storeName"))[:160],
+            "estimatedPrice": _clean(data.get("estimatedPrice"))[:80],
+            "notes": src_note[:480],
+        },
+    }
+
+
+_FX_CACHE: dict[str, Any] = {"ts": 0.0, "data": None}
+_FALLBACK_IDR_PER_UNIT: dict[str, float] = {
+    "JPY": 106.0,
+    "MYR": 3650.0,
+    "VND": 0.64,
+    "KRW": 11.4,
+    "THB": 470.0,
+    "SGD": 12200.0,
+    "TWD": 500.0,
+    "HKD": 2080.0,
+    "USD": 16200.0,
+}
+
+
+async def fetch_live_idr_rates(settings: Settings, *, force_refresh: bool = False) -> dict[str, Any]:
+    """Fetch free public exchange rates (IDR per 1 unit of foreign currency) with 1h cache & honest fallback."""
+    import time
+    import httpx
+
+    now_ts = time.monotonic()
+    if not force_refresh and _FX_CACHE["data"] and (now_ts - _FX_CACHE["ts"]) < 3600:
+        return _FX_CACHE["data"]
+
+    if settings.web_search_enabled:
+        try:
+            async with httpx.AsyncClient(timeout=8.0) as client:
+                r = await client.get(
+                    "https://open.er-api.com/v6/latest/IDR",
+                    headers={"User-Agent": settings.web_user_agent},
+                )
+                if r.status_code == 200:
+                    payload = r.json()
+                    raw_rates = payload.get("rates") or {}
+                    idr_per_unit: dict[str, float] = {}
+                    for code, fallback_val in _FALLBACK_IDR_PER_UNIT.items():
+                        per_idr = raw_rates.get(code)
+                        if isinstance(per_idr, (int, float)) and per_idr > 0:
+                            idr_per_unit[code] = round(1.0 / float(per_idr), 4)
+                        else:
+                            idr_per_unit[code] = fallback_val
+                    result = {
+                        "live": True,
+                        "source": "open.er-api.com (gratis)",
+                        "updatedAt": payload.get("time_last_update_utc") or utc_now_iso(),
+                        "idrPerUnit": idr_per_unit,
+                    }
+                    _FX_CACHE["ts"] = now_ts
+                    _FX_CACHE["data"] = result
+                    return result
+        except Exception:
+            pass
+
+    return {
+        "live": False,
+        "source": "Kurs referensi offline (dapat diedit manual)",
+        "updatedAt": utc_now_iso(),
+        "idrPerUnit": dict(_FALLBACK_IDR_PER_UNIT),
     }

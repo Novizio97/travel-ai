@@ -560,3 +560,65 @@ def test_import_xlsx_saved_places_idempotent_and_validation(test_env):
     assert r2.json()["createdCount"] == 0
     assert r2.json()["mergedCount"] == 1
 
+
+def test_shopping_currency_rates_xlsx_import_and_link_validation(test_env):
+    from openpyxl import Workbook
+
+    client, _, _, _ = test_env
+    assert _login(client).status_code == 200
+
+    # 1. Currency rates endpoint (returns IDR per unit for travel currencies even when web search is off)
+    fx = client.get("/api/currency/rates")
+    assert fx.status_code == 200
+    fx_data = fx.json()
+    assert "source" in fx_data
+    for code in ("JPY", "MYR", "VND", "KRW", "THB", "SGD", "TWD", "HKD"):
+        assert code in fx_data["idrPerUnit"]
+        assert fx_data["idrPerUnit"][code] > 0
+
+    # 2. Direct Shopping Excel import supporting side-by-side AND vertically stacked blocks
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Rekomendasi Oleh oleh"
+    ws.append(["Nama Barang", "Tempat beli", "Keterangan", "Harga", "", "Nama Barang", "Tempat beli", "Keterangan", "Harga"])
+    ws.append(["Synthetic Shiroi Koibito", "Bandara / Donki", "Kue cokelat putih Hokkaido", "¥1,036", "", "Synthetic Tokyo Banana", "Stasiun Tokyo", "Kue isi krim pisang", "¥1,198"])
+    ws.append([])
+    ws.append(["Nama Barang", "Tempat Beli", "Keterangan", "Harga"])
+    ws.append(["Synthetic Royce Nama Chocolate", "Duty Free Narita", "Wajib pakai ice pack", "¥864"])
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    xlsx_bytes = buf.getvalue()
+
+    imp1 = client.post(
+        "/api/shopping/import-xlsx",
+        files={"file": ("souvenirs.xlsx", xlsx_bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        data={"defaultCountry": "Japan"},
+    )
+    assert imp1.status_code == 200
+    body1 = imp1.json()
+    assert body1["createdCount"] == 3
+    assert body1["mergedCount"] == 0
+    assert "Rekomendasi Oleh oleh" in body1["sheets"]
+
+    items = client.get("/api/shopping").json()["items"]
+    names = {it["itemName"] for it in items}
+    assert {"Synthetic Shiroi Koibito", "Synthetic Tokyo Banana", "Synthetic Royce Nama Chocolate"}.issubset(names)
+
+    # Re-importing same shopping Excel deduplicates cleanly (merges existing rows)
+    imp2 = client.post(
+        "/api/shopping/import-xlsx",
+        files={"file": ("souvenirs.xlsx", xlsx_bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        data={"defaultCountry": "Japan"},
+    )
+    assert imp2.status_code == 200
+    assert imp2.json()["createdCount"] == 0
+    assert imp2.json()["mergedCount"] == 3
+
+    # 3. Link extractor rejects empty input and private/SSRF URLs cleanly
+    empty_res = client.post("/api/shopping/extract-link", json={"url": "", "extraText": ""})
+    assert empty_res.status_code == 400
+    ssrf_res = client.post("/api/shopping/extract-link", json={"url": "http://127.0.0.1:8787/api/health"})
+    assert ssrf_res.status_code == 400
+
+

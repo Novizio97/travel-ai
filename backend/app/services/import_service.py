@@ -897,3 +897,171 @@ def import_places_from_xlsx(
         "importedPlaceIds": imported_place_ids,
         "detectedColumns": sorted(detected_columns_all),
     }
+
+
+def import_shopping_from_xlsx(
+    conn: sqlite3.Connection,
+    file_bytes: bytes,
+    *,
+    filename: str = "",
+    default_country: str = "Japan",
+    actor_label: str = "dashboard",
+    actor_source: str = "dashboard",
+) -> dict[str, Any]:
+    """
+    Import shopping / souvenir items directly from an .xlsx workbook into `shopping_items`.
+    Supports:
+    - Multi-block side-by-side tables (e.g., 'Rekomendasi Oleh oleh' cols A-E + G-K)
+    - Vertically stacked sub-tables (e.g., Row 1 + Row 18 'Nama | Tempat beli | Harga | Penjelasan')
+    - Standard single-table shopping spreadsheets
+    Deduplicates cleanly by normalized item_name.
+    """
+    try:
+        wb = load_workbook(filename=io.BytesIO(file_bytes), read_only=False, data_only=True)
+    except Exception as exc:
+        raise ValueError(f"Berkas Excel (.xlsx) tidak valid atau rusak: {type(exc).__name__}")
+
+    target_sheets = [s for s in wb.sheetnames if SHOPPING_ITEM_SHEET_PATTERNS.search(s)]
+    if not target_sheets:
+        target_sheets = [s for s in wb.sheetnames if not SKIP_SHEET_PATTERNS.search(s)]
+
+    existing_rows = conn.execute("SELECT id, item_name, store_name, estimated_price, notes FROM shopping_items").fetchall()
+    existing_by_key = {normalize_name_key(r["item_name"]): dict(r) for r in existing_rows}
+
+    created_count = 0
+    merged_count = 0
+    skipped_count = 0
+    sheets_processed: list[str] = []
+
+    def _map_shop_header(val: Any) -> str | None:
+        h = re.sub(r"\s+", " ", str(val or "").strip().lower())
+        if not h:
+            return None
+        for field, aliases in HEADER_ALIASES.items():
+            if h in aliases and field in ("name", "itemName", "storeName", "priceRange", "district", "countryName", "description", "address", "forWhom", "sources"):
+                return "itemName" if field == "name" else field
+        return None
+
+    for sname in target_sheets:
+        ws = wb[sname]
+        max_r = min(ws.max_row or 0, 500)
+        max_c = min(ws.max_column or 0, 24)
+        if max_r < 2:
+            continue
+
+        # Detect all header rows (supporting vertically stacked sub-tables!)
+        header_rows: list[tuple[int, list[dict[str, int]]]] = []
+        for r in range(1, max_r + 1):
+            # Group contiguous column blocks on this row
+            blocks: list[dict[str, int]] = []
+            cur_block: dict[str, int] = {}
+            for c in range(1, max_c + 1):
+                mapped = _map_shop_header(ws.cell(r, c).value)
+                if mapped:
+                    if mapped == "itemName" and "itemName" in cur_block:
+                        blocks.append(cur_block)
+                        cur_block = {}
+                    cur_block[mapped] = c
+                else:
+                    if cur_block and "itemName" in cur_block:
+                        blocks.append(cur_block)
+                        cur_block = {}
+            if cur_block and "itemName" in cur_block:
+                blocks.append(cur_block)
+            # Require at least 2 recognized columns in a block to qualify as a header row
+            valid_blocks = [b for b in blocks if len(b) >= 2]
+            if valid_blocks:
+                header_rows.append((r, valid_blocks))
+
+        if not header_rows:
+            continue
+
+        sheet_touched = False
+        for idx, (hdr_r, blocks) in enumerate(header_rows):
+            next_hdr_r = header_rows[idx + 1][0] if idx + 1 < len(header_rows) else max_r + 1
+            for block in blocks:
+                for r in range(hdr_r + 1, next_hdr_r):
+                    raw_name = ws.cell(r, block["itemName"]).value
+                    item_name = str(raw_name or "").strip()
+                    if not item_name:
+                        continue
+                    low_n = item_name.lower()
+                    if low_n in ("total", "*harga indo", "nama", "barang") or item_name.startswith("="):
+                        skipped_count += 1
+                        continue
+
+                    store = str(ws.cell(r, block["storeName"]).value or "").strip() if "storeName" in block else ""
+                    if not store and "address" in block:
+                        store = str(ws.cell(r, block["address"]).value or "").strip()
+                    price_val = ws.cell(r, block["priceRange"]).value if "priceRange" in block else None
+                    price = "" if price_val is None or str(price_val).startswith("=") else str(price_val).strip()
+                    notes = str(ws.cell(r, block["description"]).value or "").strip() if "description" in block else ""
+                    area = str(ws.cell(r, block["district"]).value or "").strip() if "district" in block else ""
+                    ctry_cell = str(ws.cell(r, block["countryName"]).value or "").strip() if "countryName" in block else ""
+                    ctry = ctry_cell or (f"{default_country} ({area.title()})" if area else default_country)
+
+                    key = normalize_name_key(item_name)
+                    if not key:
+                        skipped_count += 1
+                        continue
+
+                    sheet_touched = True
+                    if key in existing_by_key:
+                        ex = existing_by_key[key]
+                        upd_store = ex["store_name"] or store
+                        upd_price = ex["estimated_price"] or price
+                        upd_notes = ex["notes"] or notes
+                        if (upd_store != ex["store_name"]) or (upd_price != ex["estimated_price"]) or (upd_notes != ex["notes"]):
+                            conn.execute(
+                                "UPDATE shopping_items SET store_name = ?, estimated_price = ?, notes = ? WHERE id = ?",
+                                (upd_store[:160], upd_price[:80], upd_notes[:500], ex["id"]),
+                            )
+                            ex["store_name"], ex["estimated_price"], ex["notes"] = upd_store, upd_price, upd_notes
+                        merged_count += 1
+                    else:
+                        created = create_shopping_item(
+                            conn,
+                            {
+                                "itemName": item_name,
+                                "countryName": ctry,
+                                "storeName": store,
+                                "estimatedPrice": price,
+                                "notes": notes,
+                                "status": "planned",
+                            },
+                            actor_label=actor_label,
+                        )
+                        existing_by_key[key] = {
+                            "id": created["id"],
+                            "item_name": created["itemName"],
+                            "store_name": created["storeName"],
+                            "estimated_price": created["estimatedPrice"],
+                            "notes": created["notes"],
+                        }
+                        created_count += 1
+
+        if sheet_touched:
+            sheets_processed.append(sname)
+
+    wb.close()
+    log_audit(
+        conn,
+        actor_label=actor_label,
+        actor_source=actor_source,
+        action="shopping.imported_xlsx",
+        entity_type="shopping_item",
+        details={
+            "filename": filename,
+            "sheets": sheets_processed,
+            "created": created_count,
+            "merged": merged_count,
+            "skipped": skipped_count,
+        },
+    )
+    return {
+        "ok": True,
+        "sheets": sheets_processed,
+        "createdCount": created_count,
+        "mergedCount": merged_count,
+        "skippedCount": skipped_count,
+    }
