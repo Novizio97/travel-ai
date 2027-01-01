@@ -61,6 +61,8 @@ export function PlaceCard({
             src={place.coverImage}
             alt={`${place.name} in ${place.cityName}`}
             referrerPolicy="no-referrer"
+            loading="lazy"
+            decoding="async"
             onError={() => setImgError(true)}
             className="h-full w-full object-cover object-center transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.05]"
           />
@@ -92,10 +94,10 @@ export function PlaceCard({
               ? `Remove ${place.name} from Saved Places`
               : `Save ${place.name} to Saved Places`
           }
-          className={`absolute right-3 top-3 inline-flex h-9 w-9 items-center justify-center rounded-full backdrop-blur-md transition-all duration-200 hover:scale-105 active:scale-90 ${
+          className={`absolute right-3 top-3 inline-flex h-9 w-9 items-center justify-center rounded-full transition-all duration-200 hover:scale-105 active:scale-90 ${
             place.isSaved
               ? 'bg-[#2463A6] text-white shadow-md dark:border dark:border-[#C48650]/45 dark:bg-[#682A30] dark:text-[#E9DED5]'
-              : 'bg-white/85 text-[#17324D] hover:bg-white dark:border dark:border-[#E9DED5]/15 dark:bg-[#100D10]/60 dark:text-[#E9DED5] dark:hover:border-[#C48650]/40 dark:hover:bg-[#261419]/90'
+              : 'bg-white/92 text-[#17324D] hover:bg-white dark:border dark:border-[#E9DED5]/15 dark:bg-[#100D10]/80 dark:text-[#E9DED5] dark:hover:border-[#C48650]/40 dark:hover:bg-[#261419]'
           }`}
         >
           <Bookmark

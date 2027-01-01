@@ -33,6 +33,8 @@ export function CountryCard({
             src={country.coverImage}
             alt={`${country.name} travel destination`}
             referrerPolicy="no-referrer"
+            loading="lazy"
+            decoding="async"
             onError={() => setImgError(true)}
             className="h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.06]"
           />
@@ -49,7 +51,7 @@ export function CountryCard({
           className="absolute inset-0 bg-gradient-to-t from-[#0D233B]/90 via-[#102A46]/32 to-transparent dark:from-[#100D10]/94 dark:via-[#191316]/38"
         />
 
-        <div className="absolute right-3.5 top-3.5 flex h-8 w-8 items-center justify-center rounded-full bg-white/88 text-[#2463A6] shadow-sm backdrop-blur-md transition-all duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:bg-[#2463A6] group-hover:text-white dark:border dark:border-[#E9DED5]/15 dark:bg-[#100D10]/60 dark:text-[#E9DED5] dark:shadow-none dark:group-hover:border-[#C48650]/40 dark:group-hover:bg-[#682A30] dark:group-hover:text-[#E9DED5]">
+        <div className="absolute right-3.5 top-3.5 flex h-8 w-8 items-center justify-center rounded-full bg-white/92 text-[#2463A6] shadow-sm transition-all duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:bg-[#2463A6] group-hover:text-white dark:border dark:border-[#E9DED5]/15 dark:bg-[#100D10]/80 dark:text-[#E9DED5] dark:shadow-none dark:group-hover:border-[#C48650]/40 dark:group-hover:bg-[#682A30] dark:group-hover:text-[#E9DED5]">
           <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
         </div>
 

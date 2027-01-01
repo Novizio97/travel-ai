@@ -456,7 +456,7 @@ export function HorizontalCardCarousel<T>({
               onClick={() => scrollByDirection('prev')}
               disabled={!canScrollPrev}
               aria-label={prevButtonAriaLabel}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#9FD0F6] bg-white/88 text-[#2463A6] shadow-[0_6px_18px_rgba(36,99,166,0.12)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:border-[#3987D8] hover:bg-white hover:text-[#17324D] active:scale-95 disabled:pointer-events-none disabled:opacity-35 dark:border-[#E9DED5]/[0.14] dark:bg-[#191316]/90 dark:text-[#E9DED5] dark:hover:border-[#C48650]/55 dark:hover:bg-[#261419]"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#9FD0F6] bg-white/95 text-[#2463A6] shadow-[0_6px_18px_rgba(36,99,166,0.12)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#3987D8] hover:bg-white hover:text-[#17324D] active:scale-95 disabled:pointer-events-none disabled:opacity-35 dark:border-[#E9DED5]/[0.14] dark:bg-[#191316]/95 dark:text-[#E9DED5] dark:hover:border-[#C48650]/55 dark:hover:bg-[#261419]"
             >
               <ChevronLeft className="h-4.5 w-4.5" aria-hidden="true" />
             </button>
@@ -465,7 +465,7 @@ export function HorizontalCardCarousel<T>({
               onClick={() => scrollByDirection('next')}
               disabled={!canScrollNext}
               aria-label={nextButtonAriaLabel}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#9FD0F6] bg-white/88 text-[#2463A6] shadow-[0_6px_18px_rgba(36,99,166,0.12)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:border-[#3987D8] hover:bg-white hover:text-[#17324D] active:scale-95 disabled:pointer-events-none disabled:opacity-35 dark:border-[#E9DED5]/[0.14] dark:bg-[#191316]/90 dark:text-[#E9DED5] dark:hover:border-[#C48650]/55 dark:hover:bg-[#261419]"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#9FD0F6] bg-white/95 text-[#2463A6] shadow-[0_6px_18px_rgba(36,99,166,0.12)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#3987D8] hover:bg-white hover:text-[#17324D] active:scale-95 disabled:pointer-events-none disabled:opacity-35 dark:border-[#E9DED5]/[0.14] dark:bg-[#191316]/95 dark:text-[#E9DED5] dark:hover:border-[#C48650]/55 dark:hover:bg-[#261419]"
             >
               <ChevronRight className="h-4.5 w-4.5" aria-hidden="true" />
             </button>
@@ -521,7 +521,7 @@ export function HorizontalCardCarousel<T>({
             type="button"
             onClick={() => scrollByDirection('prev')}
             aria-label={`${prevButtonAriaLabel} (side control)`}
-            className="absolute left-2.5 top-[44%] z-10 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-[#9FD0F6] bg-white/92 text-[#2463A6] shadow-[0_10px_24px_rgba(16,41,66,0.22)] backdrop-blur-md transition-all duration-200 hover:scale-105 hover:border-[#2463A6] hover:bg-white active:scale-95 dark:border-[#C48650]/45 dark:bg-[#191316]/90 dark:text-[#E9DED5] dark:hover:border-[#C48650] dark:hover:bg-[#261419] sm:inline-flex"
+            className="absolute left-2.5 top-[44%] z-10 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-[#9FD0F6] bg-white/95 text-[#2463A6] shadow-[0_10px_24px_rgba(16,41,66,0.22)] transition-all duration-200 hover:scale-105 hover:border-[#2463A6] hover:bg-white active:scale-95 dark:border-[#C48650]/45 dark:bg-[#191316]/95 dark:text-[#E9DED5] dark:hover:border-[#C48650] dark:hover:bg-[#261419] sm:inline-flex"
           >
             <ChevronLeft className="h-5 w-5" aria-hidden="true" />
           </button>
@@ -532,7 +532,7 @@ export function HorizontalCardCarousel<T>({
             type="button"
             onClick={() => scrollByDirection('next')}
             aria-label={`${nextButtonAriaLabel} (side control)`}
-            className="absolute right-2.5 top-[44%] z-10 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-[#9FD0F6] bg-white/92 text-[#2463A6] shadow-[0_10px_24px_rgba(16,41,66,0.22)] backdrop-blur-md transition-all duration-200 hover:scale-105 hover:border-[#2463A6] hover:bg-white active:scale-95 dark:border-[#C48650]/45 dark:bg-[#191316]/90 dark:text-[#E9DED5] dark:hover:border-[#C48650] dark:hover:bg-[#261419] sm:inline-flex"
+            className="absolute right-2.5 top-[44%] z-10 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-[#9FD0F6] bg-white/95 text-[#2463A6] shadow-[0_10px_24px_rgba(16,41,66,0.22)] transition-all duration-200 hover:scale-105 hover:border-[#2463A6] hover:bg-white active:scale-95 dark:border-[#C48650]/45 dark:bg-[#191316]/95 dark:text-[#E9DED5] dark:hover:border-[#C48650] dark:hover:bg-[#261419] sm:inline-flex"
           >
             <ChevronRight className="h-5 w-5" aria-hidden="true" />
           </button>

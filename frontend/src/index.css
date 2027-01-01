@@ -31,7 +31,8 @@
 @layer base {
   html {
     font-family: var(--font-sans);
-    scroll-behavior: smooth;
+    scroll-behavior: auto;
+    overscroll-behavior-y: contain;
   }
 
   button:not(:disabled),
@@ -266,11 +267,11 @@
   transform: translate3d(0, 0, 0) scale(1);
 }
 
-/* Short, snappy Page Route Transitions (240ms) */
-@keyframes pageEnterFade {
+/* Explore Hero smooth entrance from left (zero layout thrash, GPU transform only) */
+@keyframes heroSlideInLeft {
   from {
     opacity: 0;
-    transform: translate3d(0, 10px, 0);
+    transform: translate3d(-68px, 0, 0);
   }
   to {
     opacity: 1;
@@ -278,8 +279,22 @@
   }
 }
 
+.hero-slide-in-left {
+  animation: heroSlideInLeft 680ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+/* Short, snappy Page Route Transitions (opacity-only so position:fixed modals always bind to true viewport) */
+@keyframes pageEnterFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 .page-transition-enter {
-  animation: pageEnterFade 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: pageEnterFade 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 /* Subtle Microinteractions */

@@ -10,8 +10,9 @@ import type {
 import type { PlaceItem } from '../types/place';
 
 export const EXPLORE_IMAGES = {
-  heroAsia: new URL('../assets/images/nico_hero_asia_twilight_1798683936653.jpg', import.meta.url)
-    .href,
+  heroAsia: new URL('../assets/images/hero_fuji_night.jpg', import.meta.url).href,
+  heroFujiDay: new URL('../assets/images/hero_fuji_day.jpg', import.meta.url).href,
+  heroFujiNight: new URL('../assets/images/hero_fuji_night.jpg', import.meta.url).href,
   japan: new URL('../assets/images/country_japan.jpg', import.meta.url).href,
   tokyo: new URL('../assets/images/city_tokyo.jpg', import.meta.url).href,
   osaka: new URL('../assets/images/city_osaka.jpg', import.meta.url).href,

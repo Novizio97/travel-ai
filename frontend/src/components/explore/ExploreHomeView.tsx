@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, ChevronDown, Sparkles, X } from 'lucide-react';
 import {
   EXPLORE_CATEGORIES,
@@ -63,6 +63,7 @@ export function ExploreHomeView({
 }: ExploreHomeViewProps) {
   const [heroQuery, setHeroQuery] = useState('');
   const [heroImgError, setHeroImgError] = useState(false);
+  const heroTrackRef = useRef<HTMLDivElement | null>(null);
   const [placeQuery, setPlaceQuery] = useState('');
   const [placeCitySlug, setPlaceCitySlug] = useState<string>('all');
   const [placeBudget, setPlaceBudget] = useState<PriceBudgetTier>('all');
@@ -186,36 +187,100 @@ export function ExploreHomeView({
       ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  // Smooth GPU-only scroll-driven horizontal glide for Explore Hero:
+  // Enters from left on open -> glides smoothly right & fades out on scroll down -> reverses smoothly on scroll up
+  useEffect(() => {
+    const node = heroTrackRef.current;
+    if (!node || typeof window === 'undefined') return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+
+    let rafId: number | null = null;
+    let currentProgress = 0;
+    let targetProgress = Math.min(1, Math.max(0, window.scrollY / 520));
+
+    const applyTransform = (p: number) => {
+      const eased = p * (2 - p); // smooth ease-out curve
+      const tx = eased * 130;
+      const opacity = Math.max(0, 1 - eased * 1.05);
+      const scale = 1 - eased * 0.025;
+      node.style.transform = `translate3d(${tx.toFixed(2)}px, 0, 0) scale(${scale.toFixed(4)})`;
+      node.style.opacity = opacity.toFixed(3);
+    };
+
+    const tick = () => {
+      const diff = targetProgress - currentProgress;
+      if (Math.abs(diff) < 0.002) {
+        currentProgress = targetProgress;
+        applyTransform(currentProgress);
+        rafId = null;
+        return;
+      }
+      currentProgress += diff * 0.18;
+      applyTransform(currentProgress);
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    const onScroll = () => {
+      targetProgress = Math.min(1, Math.max(0, window.scrollY / 520));
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, []);
+
   return (
-    <div className="space-y-16 pb-16">
-      {/* A1. Cinematic Full-Width Editorial Hero */}
+    <div className="space-y-16 overflow-x-clip pb-16">
+      {/* A1. Cinematic Full-Width Editorial Hero (Mount Fuji Morning in Light Mode / Night in Dark Mode) */}
       <section aria-label="TRAVEL AI Explore Hero" className="pt-2">
-        <div className="relative overflow-hidden rounded-[28px] border-2 border-white/85 bg-[#123357] shadow-[0_24px_56px_rgba(36,99,166,0.24)] dark:border dark:border-[#E9DED5]/[0.10] dark:bg-[#191316] dark:shadow-[0_26px_64px_rgba(0,0,0,0.6)]">
-          <div className="relative min-h-[460px] w-full sm:min-h-[500px]">
-            {!heroImgError ? (
-              <img
-                src={EXPLORE_IMAGES.heroAsia}
-                alt="Twilight lantern street in Asia representing TRAVEL AI Explore"
-                referrerPolicy="no-referrer"
-                onError={() => setHeroImgError(true)}
-                className="absolute inset-0 h-full w-full object-cover object-center"
-              />
-            ) : (
+        <div
+          ref={heroTrackRef}
+          className="hero-slide-in-left will-change-transform"
+        >
+          <div className="relative overflow-hidden rounded-[28px] border-2 border-white/85 bg-[#123357] shadow-[0_24px_56px_rgba(36,99,166,0.24)] dark:border dark:border-[#E9DED5]/[0.10] dark:bg-[#191316] dark:shadow-[0_26px_64px_rgba(0,0,0,0.6)]">
+            <div className="relative min-h-[460px] w-full sm:min-h-[500px]">
+              {!heroImgError ? (
+                <>
+                  {/* Morning Mount Fuji (Light Mode) */}
+                  <img
+                    src={EXPLORE_IMAGES.heroFujiDay}
+                    alt="Mount Fuji in golden morning light representing TRAVEL AI Explore"
+                    referrerPolicy="no-referrer"
+                    decoding="async"
+                    onError={() => setHeroImgError(true)}
+                    className="absolute inset-0 h-full w-full object-cover object-center opacity-100 transition-opacity duration-700 dark:opacity-0"
+                  />
+                  {/* Starry Night Mount Fuji (Dark Mode) */}
+                  <img
+                    src={EXPLORE_IMAGES.heroFujiNight}
+                    alt="Mount Fuji under starry night sky representing TRAVEL AI Explore"
+                    referrerPolicy="no-referrer"
+                    decoding="async"
+                    onError={() => setHeroImgError(true)}
+                    className="absolute inset-0 h-full w-full object-cover object-center opacity-0 transition-opacity duration-700 dark:opacity-100"
+                  />
+                </>
+              ) : (
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 bg-gradient-to-br from-[#2463A6] via-[#1B4B7D] to-[#102A46] dark:from-[#261419] dark:via-[#191316] dark:to-[#100D10]"
+                />
+              )}
+
+              {/* Measured contrast scrim — clear morning sky in light mode, moody night in dark mode */}
               <div
                 aria-hidden="true"
-                className="absolute inset-0 bg-gradient-to-br from-[#2463A6] via-[#1B4B7D] to-[#102A46] dark:from-[#261419] dark:via-[#191316] dark:to-[#100D10]"
+                className="absolute inset-0 bg-gradient-to-r from-[#0F2C4C]/82 via-[#153C66]/46 to-transparent dark:from-[#0C0910]/86 dark:via-[#151018]/52 dark:to-transparent"
               />
-            )}
-
-            {/* Measured contrast scrim — rich azure-navy in daylight, moody Matsuri night in dark mode */}
-            <div
-              aria-hidden="true"
-              className="absolute inset-0 bg-gradient-to-r from-[#102D4F]/90 via-[#153C66]/62 to-[#1D548A]/25 dark:from-[#100D10]/94 dark:via-[#191316]/68 dark:to-[#261419]/28"
-            />
-            <div
-              aria-hidden="true"
-              className="absolute inset-0 bg-gradient-to-t from-[#0D2540]/84 via-transparent to-[#2463A6]/18 dark:from-[#100D10]/88 dark:via-transparent dark:to-[#100D10]/30"
-            />
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 bg-gradient-to-t from-[#0D2540]/72 via-transparent to-[#2463A6]/12 dark:from-[#0C0910]/80 dark:via-transparent dark:to-[#0C0910]/22"
+              />
 
             <div className="relative z-10 flex min-h-[460px] flex-col justify-between p-6 sm:min-h-[500px] sm:p-10 lg:p-14">
               <div className="flex items-center gap-2.5 text-xs font-medium text-[#E5F4FF] dark:text-[#E9DED5]/80">
@@ -288,6 +353,7 @@ export function ExploreHomeView({
                 </button>
               </div>
             </div>
+          </div>
           </div>
         </div>
       </section>
