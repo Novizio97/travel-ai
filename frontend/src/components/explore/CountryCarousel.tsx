@@ -33,6 +33,7 @@ export function CountryCarousel({
       trackTestId="country-carousel-track"
       headerAction={headerAction}
       showSideScroll
+      infinite
       renderItem={(country, { shouldIgnoreClick }) => (
         <CountryCard
           country={country}

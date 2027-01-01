@@ -16,6 +16,7 @@ from app.services.places_service import (
     normalize_name_key,
     validate_required_identity,
 )
+from app.services.trip_service import create_shopping_item
 from app.services.url_safety import detect_platform, extract_urls_from_text, validate_public_url
 
 HEADER_ALIASES: dict[str, set[str]] = {
@@ -30,6 +31,31 @@ HEADER_ALIASES: dict[str, set[str]] = {
         "restaurant",
         "nama restoran",
         "aktivitas",
+    },
+    "itemName": {
+        "barang",
+        "nama barang",
+        "item",
+        "item name",
+        "produk",
+        "product",
+        "oleh-oleh",
+        "oleh oleh",
+    },
+    "storeName": {
+        "tempat beli",
+        "toko",
+        "store",
+        "shop",
+        "beli di",
+        "where to buy",
+    },
+    "forWhom": {
+        "untuk",
+        "untuk siapa",
+        "for whom",
+        "for",
+        "titipan",
     },
     "countryName": {
         "country",
@@ -141,11 +167,32 @@ HEADER_ALIASES: dict[str, set[str]] = {
 }
 
 SKIP_SHEET_PATTERNS = re.compile(
-    r"(overview|planning|itinerary|jadwal|belanja|oleh[\s\-_]*oleh|shopping[\s\-_]*list|budget)",
+    r"(overview|planning|itinerary|jadwal|budget)",
     re.IGNORECASE,
 )
 
-# Factual geography mappings used ONLY when a city/country is implied by the sheet/workbook
+SHOPPING_ITEM_SHEET_PATTERNS = re.compile(
+    r"(belanja|oleh[\s\-_]*oleh|shopping[\s\-_]*list|souvenir|titipan)",
+    re.IGNORECASE,
+)
+
+HOTEL_KEYWORDS = re.compile(
+    r"\b(hotel|residence|inn|hostel|ryokan|resort|rental unit|guest ?house|aparthotel|penginapan|villa|airbnb|lodging)\b",
+    re.IGNORECASE,
+)
+SHOPPING_PLACE_KEYWORDS = re.compile(
+    r"\b(toko|store|shop|mall|parco|don quijote|donki|mandarake|surugaya|gashapon|outlet|department|boutique|jeans|fragrance|parfum|sepatu|baju|elektronik|anime|oleh[\s\-]?oleh|asics|alpen|bic camera|yodobashi|uniqlo|daiso|loft|tokyu hands|famima|konbini|supermarket|drugstore|pharmacy|matsumoto kiyoshi|joshin|gee store|tamashii|radio kaikan)\b",
+    re.IGNORECASE,
+)
+CAFE_KEYWORDS = re.compile(
+    r"\b(cafe|café|coffee|kopi|roastery|tea house|matcha|bakery|pudding|puding|ice cream|es krim|crepe|crape|cream puff|melon bread|melon pan|dessert|gelato|patisserie)\b",
+    re.IGNORECASE,
+)
+RESTAURANT_KEYWORDS = re.compile(
+    r"\b(ramen|yakiniku|steak|sushi|gyoza|udon|soba|tonkatsu|izakaya|curry|omurice|yakisoba|onigiri|hamburg|mazesoba|oyakodon|katsu|tempura|bbq|grill|shokudo|meshi|butadon|ayam|babi|bebek|noodle|mie|restoran|restaurant|dining|eatery|kushikatsu)\b",
+    re.IGNORECASE,
+)
+
 KNOWN_CITIES: dict[str, tuple[str, str]] = {
     "tokyo": ("Tokyo", "Japan"),
     "osaka": ("Osaka", "Japan"),
@@ -171,7 +218,6 @@ KNOWN_CITIES: dict[str, tuple[str, str]] = {
 }
 
 JAPAN_WARD_TO_CITY: dict[str, str] = {
-    # Tokyo wards/districts
     "shinjuku": "Tokyo",
     "shibuya": "Tokyo",
     "ikebukuro": "Tokyo",
@@ -199,14 +245,15 @@ JAPAN_WARD_TO_CITY: dict[str, str] = {
     "kanda": "Tokyo",
     "okachimachi": "Tokyo",
     "kitaueno": "Tokyo",
+    "nishiwaseda": "Tokyo",
     "tokyo": "Tokyo",
-    # Osaka districts
     "namba": "Osaka",
     "umeda": "Osaka",
     "umdea": "Osaka",
     "dotonbori": "Osaka",
     "shinsaibashi": "Osaka",
     "shinsekai": "Osaka",
+    "shinmachi": "Osaka",
     "den den town": "Osaka",
     "nipponbashi": "Osaka",
     "kuromon": "Osaka",
@@ -216,9 +263,9 @@ JAPAN_WARD_TO_CITY: dict[str, str] = {
     "fukushima": "Osaka",
     "kitahama": "Osaka",
     "osaka": "Osaka",
-    # Fukuoka districts
     "hakata": "Fukuoka",
     "tenjin": "Fukuoka",
+    "susukino": "Sapporo",
 }
 
 
@@ -300,15 +347,16 @@ def _infer_country_from_filename(filename: str) -> str:
 
 
 def _infer_from_sheet_title(sheet_title: str) -> tuple[str | None, str, str]:
-    """Infer (category, city_name, country_name) strictly from explicit sheet title labels like 'Food (Osaka)'."""
     low = (sheet_title or "").strip().lower()
     category: str | None = None
-    if "food" in low or "makan" in low or "ramen" in low or "cafe" in low:
-        category = "Restaurants"
+    if "hotel" in low or "penginapan" in low:
+        category = "Hotel"
     elif "shopping" in low:
         category = "Shopping"
-    elif "hotel" in low or "penginapan" in low:
-        category = "Hotel"
+    elif "food" in low or "makan" in low or "ramen" in low:
+        category = "Restaurants"
+    elif "cafe" in low or "kopi" in low:
+        category = "Cafes"
     elif "place" in low or "tempat" in low:
         category = "Attractions"
 
@@ -323,23 +371,53 @@ def _infer_from_sheet_title(sheet_title: str) -> tuple[str | None, str, str]:
     return category, city_name, country_name
 
 
+def classify_place_category(
+    *,
+    explicit_cat: str | None,
+    sheet_cat: str | None,
+    name: str,
+    description: str | None,
+    food_type: str | None,
+    source_urls: list[str],
+) -> str | None:
+    """
+    Smart deterministic analyzer for Excel rows:
+    Distinguishes Hotel, Tempat Belanja (Shopping), Cafes, Restaurants, and Attractions
+    using explicit column > strong row/URL signals > sheet title.
+    """
+    if explicit_cat and explicit_cat.strip():
+        return explicit_cat.strip()
+
+    combined = " ".join(p for p in [name, description or "", food_type or ""] if p)
+    joined_urls = " ".join(source_urls).lower()
+
+    if sheet_cat == "Hotel" or "airbnb.com" in joined_urls or "booking.com" in joined_urls or HOTEL_KEYWORDS.search(combined):
+        return "Hotel"
+    if sheet_cat == "Shopping" or (sheet_cat != "Restaurants" and SHOPPING_PLACE_KEYWORDS.search(combined)):
+        return "Shopping"
+    if CAFE_KEYWORDS.search(combined) and not RESTAURANT_KEYWORDS.search(combined):
+        return "Cafes"
+    if sheet_cat == "Restaurants" or food_type or RESTAURANT_KEYWORDS.search(combined):
+        return "Restaurants"
+    if SHOPPING_PLACE_KEYWORDS.search(combined):
+        return "Shopping"
+    return sheet_cat or "Attractions"
+
+
 def _infer_city_country_from_text(
     district: str | None,
     address: str | None,
     name: str | None,
     hint_country: str,
 ) -> tuple[str, str]:
-    """Resolve factual city/country when city column is missing (e.g. 'Tokyo' put in Daerah, or 'Shinjuku' in Japan)."""
     candidates = [district or "", address or "", name or ""]
     for text in candidates:
         low = text.strip().lower()
         if not low:
             continue
-        # Direct city match first
         for city_key, (canon_city, canon_country) in KNOWN_CITIES.items():
             if re.search(rf"\b{re.escape(city_key)}\b", low):
                 return canon_city, hint_country or canon_country
-        # Factual Japanese ward -> city mapping when file/row is Japan
         if not hint_country or hint_country.lower() in ("japan", "jepang"):
             for ward, canon_city in JAPAN_WARD_TO_CITY.items():
                 if re.search(rf"\b{re.escape(ward)}\b", low):
@@ -347,37 +425,37 @@ def _infer_city_country_from_text(
     return "", hint_country
 
 
-def _detect_header_blocks(ws: Any) -> tuple[int, list[dict[str, int]]]:
-    """
-    Scan first 10 rows for a header row containing 1 or more side-by-side table blocks.
-    Example: Row 1 = ['Nama', 'Lokasi', 'Daerah', None, 'Nama', 'Lokasi', 'Daerah']
-    returns (1, [{'name': 1, 'address': 2, 'district': 3}, {'name': 5, 'address': 6, 'district': 7}]).
-    """
+def _parse_header_row_blocks(ws: Any, r: int, primary_keys: set[str]) -> list[dict[str, int]]:
     max_col = min(ws.max_column or 0, 40)
+    blocks: list[dict[str, int]] = []
+    current: dict[str, int] = {}
+
+    def _has_primary(blk: dict[str, int]) -> bool:
+        return any(k in blk for k in primary_keys)
+
+    for c in range(1, max_col + 1):
+        val = ws.cell(r, c).value
+        matched = _match_field(_norm_header(val))
+        if matched is None:
+            if val is None or str(val).strip() == "":
+                if _has_primary(current):
+                    blocks.append(current)
+                    current = {}
+            continue
+        if matched in primary_keys and _has_primary(current):
+            blocks.append(current)
+            current = {matched: c}
+        elif matched not in current:
+            current[matched] = c
+    if _has_primary(current):
+        blocks.append(current)
+    return [b for b in blocks if _has_primary(b) and len(b) >= 2]
+
+
+def _detect_header_blocks(ws: Any) -> tuple[int, list[dict[str, int]]]:
     max_scan_row = min(ws.max_row or 0, 10)
     for r in range(1, max_scan_row + 1):
-        blocks: list[dict[str, int]] = []
-        current: dict[str, int] = {}
-        for c in range(1, max_col + 1):
-            val = ws.cell(r, c).value
-            matched = _match_field(_norm_header(val))
-            if matched is None:
-                # Blank separator column closes current block if it has a name column
-                if val is None or str(val).strip() == "":
-                    if "name" in current:
-                        blocks.append(current)
-                        current = {}
-                continue
-            # Starting a new side-by-side block when 'name' repeats
-            if matched == "name" and "name" in current:
-                blocks.append(current)
-                current = {"name": c}
-            elif matched not in current:
-                current[matched] = c
-        if "name" in current:
-            blocks.append(current)
-        # Ensure at least one block has 'name' plus at least 1 other recognized place column
-        valid_blocks = [b for b in blocks if "name" in b and len(b) >= 2]
+        valid_blocks = _parse_header_row_blocks(ws, r, {"name"})
         if valid_blocks:
             return r, valid_blocks
     return 0, []
@@ -394,6 +472,84 @@ def _extract_cell_text_and_link(ws: Any, row_idx: int, col_idx: int | None) -> t
     return text, link
 
 
+def _import_shopping_items_sheet(
+    conn: sqlite3.Connection,
+    ws: Any,
+    sheet_name: str,
+    country_hint: str,
+    actor_label: str,
+) -> tuple[int, int]:
+    """
+    Parse shopping-item / oleh-oleh sheets (supports side-by-side blocks AND stacked sub-tables
+    like Row 1 'Nama/Lokasi/Daerah' + Row 18 'Nama/Tempat beli/Harga/Penjelasan').
+    Imports idempotently into `shopping_items`.
+    """
+    created = 0
+    merged = 0
+    max_row = min(ws.max_row or 0, 300)
+    active_blocks: list[dict[str, int]] = []
+    primary_keys = {"itemName", "name"}
+
+    existing_keys = {
+        (normalize_name_key(r["item_name"]), (r["country_name"] or "").strip().lower())
+        for r in conn.execute("SELECT item_name, country_name FROM shopping_items").fetchall()
+    }
+
+    for r in range(1, max_row + 1):
+        # Detect if this row is a header row (top or mid-sheet stacked sub-table)
+        maybe_blocks = _parse_header_row_blocks(ws, r, primary_keys)
+        if maybe_blocks:
+            active_blocks = maybe_blocks
+            continue
+        if not active_blocks:
+            continue
+
+        for blk in active_blocks:
+            item_col = blk.get("itemName") or blk.get("name")
+            item_name, _ = _extract_cell_text_and_link(ws, r, item_col)
+            if not item_name:
+                continue
+            low_name = item_name.lower().strip()
+            if low_name in ("total", "subtotal") or low_name.startswith("*"):
+                continue
+            if _norm_header(item_name) in HEADER_ALIASES["itemName"] or _norm_header(item_name) in HEADER_ALIASES["name"]:
+                continue
+
+            store_name, _ = _extract_cell_text_and_link(ws, r, blk.get("storeName") or blk.get("address"))
+            district, _ = _extract_cell_text_and_link(ws, r, blk.get("district"))
+            price, _ = _extract_cell_text_and_link(ws, r, blk.get("priceRange"))
+            for_whom, _ = _extract_cell_text_and_link(ws, r, blk.get("forWhom"))
+            notes, _ = _extract_cell_text_and_link(ws, r, blk.get("description"))
+            raw_country, _ = _extract_cell_text_and_link(ws, r, blk.get("countryName"))
+
+            country_name = raw_country or country_hint or "Japan"
+            if not store_name and district:
+                store_name = district
+
+            key = (normalize_name_key(item_name), country_name.strip().lower())
+            if key in existing_keys:
+                merged += 1
+                continue
+
+            create_shopping_item(
+                conn,
+                {
+                    "itemName": item_name,
+                    "countryName": country_name,
+                    "storeName": store_name,
+                    "estimatedPrice": price,
+                    "forWhom": for_whom,
+                    "status": "planned",
+                    "notes": notes or f"Import Excel — {sheet_name}",
+                },
+                actor_label=actor_label,
+            )
+            existing_keys.add(key)
+            created += 1
+
+    return created, merged
+
+
 def import_places_from_xlsx(
     conn: sqlite3.Connection,
     xlsx_bytes: bytes,
@@ -406,8 +562,12 @@ def import_places_from_xlsx(
     actor_source: str = "dashboard",
 ) -> dict[str, Any]:
     """
-    Parse an uploaded .xlsx workbook across ALL place sheets (supporting side-by-side tables
-    and Excel cell hyperlinks) and import valid rows into SQLite `places` idempotently.
+    Smart Excel analyzer & idempotent importer:
+    - Scans ALL sheets in workbook.
+    - Detects Shopping Items / Barang sheets ('Belanja', 'Rekomendasi Oleh oleh', or 'Barang'/'Tempat beli' columns)
+      and imports them into SQLite `shopping_items`.
+    - Detects Place sheets (multi-table side-by-side + Excel hyperlinks) and smartly classifies
+      Hotel, Tempat Belanja (Shopping), Cafes, Restaurants, and Attractions into SQLite `places`.
     """
     try:
         wb = load_workbook(io.BytesIO(xlsx_bytes), data_only=True, read_only=False)
@@ -419,23 +579,53 @@ def import_places_from_xlsx(
     created_count = 0
     merged_count = 0
     review_count = 0
+    shopping_created_count = 0
+    shopping_merged_count = 0
     skipped_rows: list[dict[str, Any]] = []
     imported_place_ids: list[str] = []
     total_data_rows = 0
     sheet_summaries: list[dict[str, Any]] = []
     detected_columns_all: set[str] = set()
+    category_breakdown: dict[str, int] = {}
 
     for sheet_name in wb.sheetnames:
         ws = wb[sheet_name]
-        # Skip obvious non-place planning/overview/shopping-item sheets when multiple sheets exist
         if len(wb.sheetnames) > 1 and SKIP_SHEET_PATTERNS.search(sheet_name):
             continue
 
+        # 1. Check if this sheet is a Shopping Items (Barang / Oleh-oleh) sheet!
+        first_row_headers = {
+            _norm_header(ws.cell(1, c).value)
+            for c in range(1, min((ws.max_column or 0) + 1, 20))
+        }
+        is_shopping_items_sheet = bool(
+            SHOPPING_ITEM_SHEET_PATTERNS.search(sheet_name)
+            or ("barang" in first_row_headers and ("harga" in first_row_headers or "untuk" in first_row_headers))
+            or ("tempat beli" in first_row_headers)
+        )
+        if is_shopping_items_sheet:
+            sh_created, sh_merged = _import_shopping_items_sheet(
+                conn, ws, sheet_name, file_country_hint, actor_label
+            )
+            shopping_created_count += sh_created
+            shopping_merged_count += sh_merged
+            if sh_created or sh_merged:
+                sheet_summaries.append(
+                    {
+                        "sheet": sheet_name,
+                        "kind": "shopping_items",
+                        "created": sh_created,
+                        "merged": sh_merged,
+                        "skipped": 0,
+                    }
+                )
+            continue
+
+        # 2. Otherwise parse as Place sheet
         header_row, blocks = _detect_header_blocks(ws)
         if not header_row or not blocks:
             continue
 
-        # Skip schedule-only sheets like Kamakura (Aktivitas + Waktu mulai/berakhir, all empty names)
         header_texts = {
             _norm_header(ws.cell(header_row, c).value)
             for c in range(1, min((ws.max_column or 0) + 1, 20))
@@ -457,7 +647,6 @@ def import_places_from_xlsx(
                 name, name_link = _extract_cell_text_and_link(ws, r, blk.get("name"))
                 if not name:
                     continue
-                # Skip repeated sub-header rows inside a sheet
                 if _norm_header(name) in HEADER_ALIASES["name"]:
                     continue
 
@@ -492,8 +681,6 @@ def import_places_from_xlsx(
                     if not country_name and inferred_country:
                         country_name = inferred_country
 
-                # If city is still blank (e.g. a summary sheet without City column), check if
-                # an existing place with the exact same name in this country already exists so we can merge cleanly.
                 if name and country_name and not city_name:
                     c_slug, _ = normalize_country(country_name)
                     norm_n = normalize_name_key(name)
@@ -519,10 +706,8 @@ def import_places_from_xlsx(
                     )
                     continue
 
-                # Clean up district if it duplicates city_name exactly
                 clean_district = district if district and district.lower() != city_name.lower() else None
 
-                # Extract Google Maps URL from mapsUrl cell, address cell hyperlink, or address URL text
                 maps_url: str | None = None
                 for candidate_map in (maps_link, maps_text, addr_link, name_link):
                     if candidate_map and _is_maps_url(candidate_map):
@@ -536,11 +721,9 @@ def import_places_from_xlsx(
                     if not maps_url and _is_maps_url(address):
                         maps_url = address
                     address = None
-                # Avoid storing duplicate place name as address if address == name
                 if address and address.strip().lower() == name.strip().lower():
                     address = None
 
-                # Collect ALL source URLs (from text + Excel cell hyperlinks)
                 source_urls: list[tuple[str, str]] = []
                 for label_hint, raw_u in (
                     (src_text or "Link Video", src_link),
@@ -582,13 +765,18 @@ def import_places_from_xlsx(
                         }
                     )
 
-                category = raw_cat or sheet_cat
-                # In Food sheets where 'Catatan' holds short dish names (e.g. 'Ramen', 'Yakiniku') and foodType is empty
+                category = classify_place_category(
+                    explicit_cat=raw_cat,
+                    sheet_cat=sheet_cat,
+                    name=name,
+                    description=desc,
+                    food_type=food_type,
+                    source_urls=list(seen_urls),
+                )
                 resolved_food_type = food_type or None
                 resolved_desc = desc or None
                 if category == "Restaurants" and not resolved_food_type and resolved_desc and len(resolved_desc) <= 32:
                     resolved_food_type = resolved_desc
-                # If Excel has Jenis Makanan (food_type) but no separate Penjelasan column, use it honestly as short_description
                 resolved_short_desc = (
                     resolved_desc[:180]
                     if resolved_desc
@@ -629,11 +817,16 @@ def import_places_from_xlsx(
                     allow_strong_merge=True,
                 )
                 place = res["place"]
-                # Preserve mapsUrl if newly discovered on a merged place that lacked one
                 if maps_url and not place.get("mapsUrl"):
                     conn.execute("UPDATE places SET maps_url = ? WHERE id = ?", (maps_url, place["id"]))
                 if mark_saved and not place["isSaved"]:
                     conn.execute("UPDATE places SET is_saved = 1 WHERE id = ?", (place["id"],))
+                # Update category if re-importing with sharper Hotel/Shopping classification
+                if category in ("Hotel", "Shopping") and place.get("category") != category:
+                    conn.execute("UPDATE places SET category = ? WHERE id = ?", (category, place["id"]))
+
+                cat_key = category or "Other"
+                category_breakdown[cat_key] = category_breakdown.get(cat_key, 0) + 1
 
                 imported_place_ids.append(place["id"])
                 if res["action"] == "merged_source":
@@ -656,6 +849,7 @@ def import_places_from_xlsx(
             sheet_summaries.append(
                 {
                     "sheet": sheet_name,
+                    "kind": "places",
                     "created": sheet_created,
                     "merged": sheet_merged,
                     "skipped": sheet_skipped,
@@ -663,9 +857,9 @@ def import_places_from_xlsx(
             )
 
     wb.close()
-    if not sheet_summaries and total_data_rows == 0:
+    if not sheet_summaries and total_data_rows == 0 and shopping_created_count == 0:
         raise ValueError(
-            "Tidak ditemukan sheet berisi tabel tempat yang dikenali. Pastikan ada kolom 'Nama'/'Nama Tempat'/'Aktivitas' beserta lokasi/daerah/kota."
+            "Tidak ditemukan sheet berisi tempat atau daftar barang yang dikenali. Pastikan ada kolom 'Nama'/'Nama Tempat'/'Aktivitas'/'Barang'."
         )
 
     log_audit(
@@ -680,7 +874,9 @@ def import_places_from_xlsx(
             "totalRows": total_data_rows,
             "created": created_count,
             "merged": merged_count,
-            "review": review_count,
+            "shoppingCreated": shopping_created_count,
+            "shoppingMerged": shopping_merged_count,
+            "categories": category_breakdown,
             "skipped": len(skipped_rows),
             "markSaved": mark_saved,
         },
@@ -692,6 +888,9 @@ def import_places_from_xlsx(
         "createdCount": created_count,
         "mergedCount": merged_count,
         "reviewCount": review_count,
+        "shoppingCreatedCount": shopping_created_count,
+        "shoppingMergedCount": shopping_merged_count,
+        "categoryBreakdown": category_breakdown,
         "skippedCount": len(skipped_rows),
         "skippedRows": skipped_rows[:25],
         "sheetSummaries": sheet_summaries,

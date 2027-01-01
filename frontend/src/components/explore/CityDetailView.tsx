@@ -167,7 +167,7 @@ export function CityDetailView({
       {filteredPlaces.length > 0 ? (
         <section
           aria-label={`Places in ${city.name}`}
-          className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3"
+          className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5"
         >
           {filteredPlaces.map((place, index) => (
             <ScrollReveal key={place.id} staggerIndex={index % 3} staggerStepMs={85} className="h-full">

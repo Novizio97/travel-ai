@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  Bookmark,
+  BookOpen,
   Compass,
   Download,
   LogOut,
@@ -30,12 +30,9 @@ interface ExploreNavbarProps {
 
 const NAV_ITEMS: Array<{ id: ExploreNavTab; label: string }> = [
   { id: 'explore', label: 'Explore' },
-  { id: 'collection', label: 'My Collection' },
-  { id: 'discovery', label: 'AI Discovery' },
   { id: 'saved', label: 'Saved Places' },
-  { id: 'trips', label: 'Trips' },
+  { id: 'trips', label: 'Plan Trip' },
   { id: 'shopping', label: 'Shopping' },
-  { id: 'knowledge', label: 'Knowledge' },
 ];
 
 export function ExploreNavbar({
@@ -82,7 +79,7 @@ export function ExploreNavbar({
 
   return (
     <header className="sticky top-0 z-40 border-b border-[#9FD0F6]/65 bg-[#E5F4FF]/68 shadow-[0_4px_20px_rgba(36,99,166,0.08)] backdrop-blur-xl transition-colors dark:border-[#E9DED5]/[0.08] dark:bg-[#140E13]/74 dark:shadow-[0_6px_24px_rgba(0,0,0,0.38)]">
-      <div className="mx-auto flex h-16 max-w-[1360px] items-center justify-between gap-4 px-4 sm:h-[72px] sm:gap-6 sm:px-6 lg:px-10">
+      <div className="mx-auto flex h-16 w-full items-center justify-between gap-4 px-4 sm:h-[72px] sm:gap-8 sm:px-6 lg:px-10 xl:px-12 2xl:px-16">
         {/* Zone 1: Single-line TRAVEL AI Brand Wordmark */}
         <button
           type="button"
@@ -97,13 +94,16 @@ export function ExploreNavbar({
           </span>
         </button>
 
-        {/* Zone 2: Clean Single-Line Navigation Links (Desktop) */}
+        {/* Zone 2: Clean 4-Tab Primary Navigation (Desktop) */}
         <nav
           aria-label="Primary navigation"
-          className="hidden lg:flex items-center gap-6 text-sm font-medium"
+          className="hidden md:flex items-center gap-8 text-sm font-medium"
         >
           {NAV_ITEMS.map((item) => {
-            const isActive = activeTab === item.id;
+            const isActive =
+              activeTab === item.id ||
+              (item.id === 'saved' && activeTab === 'collection') ||
+              (item.id === 'explore' && activeTab === 'discovery');
             return (
               <button
                 key={item.id}
@@ -117,9 +117,9 @@ export function ExploreNavbar({
                 }`}
               >
                 <span>{item.label}</span>
-                {item.id === 'knowledge' && pendingReviewCount > 0 && (
-                  <span className="ml-1.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#2463A6] px-1 text-[10px] font-bold text-white dark:bg-[#A95635]">
-                    {pendingReviewCount}
+                {item.id === 'saved' && savedCount > 0 && (
+                  <span className="ml-1.5 font-mono text-[11px] text-[#58738D] tabular-nums dark:text-[#A6978E]">
+                    {savedCount}
                   </span>
                 )}
                 {isActive && (
@@ -133,7 +133,7 @@ export function ExploreNavbar({
           })}
         </nav>
 
-        {/* Zone 3: User / Profile Menu Trigger (+ Mobile Menu Button) */}
+        {/* Zone 3: User / Profile Menu Trigger with Live Notification Badge (+ Mobile Menu) */}
         <div className="flex items-center gap-2 shrink-0" ref={menuRef}>
           <div className="relative">
             <button
@@ -141,12 +141,24 @@ export function ExploreNavbar({
               onClick={() => setProfileOpen((prev) => !prev)}
               aria-expanded={profileOpen}
               aria-haspopup="menu"
-              aria-label="Open profile and workspace preferences"
-              className="inline-flex min-h-[40px] items-center gap-2.5 rounded-full border border-[#9FD0F6] bg-white/92 p-1.5 sm:py-1 sm:pl-3.5 sm:pr-1.5 text-xs font-medium text-[#17324D] shadow-[0_4px_14px_rgba(36,99,166,0.09)] transition-all duration-200 hover:border-[#3987D8] hover:bg-white active:scale-[0.97] dark:border-[#E9DED5]/[0.11] dark:bg-[#191316]/95 dark:text-[#E9DED5] dark:shadow-none dark:hover:border-[#C48650]/35 dark:hover:bg-[#261419]/90 whitespace-nowrap shrink-0"
+              aria-label={
+                pendingReviewCount > 0
+                  ? `Open profile menu (${pendingReviewCount} pending notifications)`
+                  : 'Open profile and workspace preferences'
+              }
+              className="relative inline-flex min-h-[40px] items-center gap-2.5 rounded-full border border-[#9FD0F6] bg-white/92 p-1.5 sm:py-1 sm:pl-3.5 sm:pr-1.5 text-xs font-medium text-[#17324D] shadow-[0_4px_14px_rgba(36,99,166,0.09)] transition-all duration-200 hover:border-[#3987D8] hover:bg-white active:scale-[0.97] dark:border-[#E9DED5]/[0.11] dark:bg-[#191316]/95 dark:text-[#E9DED5] dark:shadow-none dark:hover:border-[#C48650]/35 dark:hover:bg-[#261419]/90 whitespace-nowrap shrink-0"
             >
               <span className="hidden sm:inline">{actorLabel}</span>
-              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#2463A6] text-white dark:border dark:border-[#682A30]/60 dark:bg-[#261419] dark:text-[#C48650]">
+              <span className="relative flex h-7 w-7 items-center justify-center rounded-full bg-[#2463A6] text-white dark:border dark:border-[#682A30]/60 dark:bg-[#261419] dark:text-[#C48650]">
                 <User className="h-3.5 w-3.5" aria-hidden="true" />
+                {pendingReviewCount > 0 && (
+                  <span
+                    aria-label={`${pendingReviewCount} notifikasi menunggu tinjauan`}
+                    className="absolute -right-1.5 -top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-600 px-1 font-mono text-[10px] font-bold text-white ring-2 ring-white dark:ring-[#191316]"
+                  >
+                    {pendingReviewCount > 99 ? '99+' : pendingReviewCount}
+                  </span>
+                )}
               </span>
             </button>
 
@@ -154,7 +166,7 @@ export function ExploreNavbar({
               <div
                 role="menu"
                 aria-label="Profile menu"
-                className="animate-dropdown-enter absolute right-0 mt-2 w-64 overflow-hidden rounded-2xl border border-[#B8E0FA] bg-white/98 py-2 shadow-[0_20px_48px_rgba(36,99,166,0.18)] backdrop-blur-xl dark:border-[#E9DED5]/[0.11] dark:bg-[#191316]/98 dark:shadow-[0_22px_54px_rgba(0,0,0,0.65)]"
+                className="animate-dropdown-enter absolute right-0 mt-2 w-68 overflow-hidden rounded-2xl border border-[#B8E0FA] bg-white/98 py-2 shadow-[0_20px_48px_rgba(36,99,166,0.18)] backdrop-blur-xl dark:border-[#E9DED5]/[0.11] dark:bg-[#191316]/98 dark:shadow-[0_22px_54px_rgba(0,0,0,0.65)]"
               >
                 <div className="border-b border-[#E5F4FF] px-4 py-3 dark:border-[#E9DED5]/[0.08]">
                   <p className="text-sm font-semibold text-[#17324D] dark:text-[#E9DED5]">
@@ -169,6 +181,23 @@ export function ExploreNavbar({
                   <button
                     type="button"
                     role="menuitem"
+                    onClick={() => handleSelectTab('knowledge')}
+                    className="flex w-full items-center justify-between px-4 py-2.5 text-left text-sm text-[#17324D] transition-colors hover:bg-[#F1F8FF] dark:text-[#E9DED5] dark:hover:bg-[#261419]/80"
+                  >
+                    <span className="inline-flex items-center gap-2.5">
+                      <BookOpen className="h-4 w-4 text-[#2463A6] dark:text-[#C48650]" aria-hidden="true" />
+                      <span>Knowledge &amp; Review</span>
+                    </span>
+                    {pendingReviewCount > 0 && (
+                      <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-rose-600 px-1.5 font-mono text-[11px] font-bold text-white">
+                        {pendingReviewCount}
+                      </span>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
                     onClick={() => {
                       setProfileOpen(false);
                       onOpenAddPlace();
@@ -177,21 +206,6 @@ export function ExploreNavbar({
                   >
                     <Plus className="h-4 w-4 text-[#2463A6] dark:text-[#C48650]" aria-hidden="true" />
                     <span>Tambah Tempat Manual</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => handleSelectTab('saved')}
-                    className="flex w-full items-center justify-between px-4 py-2.5 text-left text-sm text-[#17324D] transition-colors hover:bg-[#F1F8FF] dark:text-[#E9DED5] dark:hover:bg-[#261419]/80"
-                  >
-                    <span className="inline-flex items-center gap-2.5">
-                      <Bookmark className="h-4 w-4 text-[#3987D8] dark:text-[#C48650]" aria-hidden="true" />
-                      <span>Saved Places</span>
-                    </span>
-                    <span className="font-mono text-xs text-[#58738D] tabular-nums dark:text-[#A6978E]">
-                      {savedCount}
-                    </span>
                   </button>
 
                   <a
@@ -262,7 +276,7 @@ export function ExploreNavbar({
             aria-expanded={mobileOpen}
             aria-controls="travel-mobile-nav"
             aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
-            className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#9FD0F6] bg-white/90 text-[#17324D] hover:bg-[#F1F8FF] dark:border-[#E9DED5]/[0.11] dark:bg-[#191316] dark:text-[#E9DED5] dark:hover:bg-[#261419] lg:hidden"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#9FD0F6] bg-white/90 text-[#17324D] hover:bg-[#F1F8FF] dark:border-[#E9DED5]/[0.11] dark:bg-[#191316] dark:text-[#E9DED5] dark:hover:bg-[#261419] md:hidden"
           >
             {mobileOpen ? (
               <X className="h-5 w-5" aria-hidden="true" />
@@ -278,11 +292,14 @@ export function ExploreNavbar({
         <nav
           id="travel-mobile-nav"
           aria-label="Mobile navigation"
-          className="animate-dropdown-enter border-t border-[#B8E0FA] bg-[#F1F8FF]/96 px-4 py-3 backdrop-blur-xl dark:border-[#E9DED5]/[0.08] dark:bg-[#140F13]/96 lg:hidden"
+          className="animate-dropdown-enter border-t border-[#B8E0FA] bg-[#F1F8FF]/96 px-4 py-3 backdrop-blur-xl dark:border-[#E9DED5]/[0.08] dark:bg-[#140F13]/96 md:hidden"
         >
           <div className="flex flex-col gap-1">
             {NAV_ITEMS.map((item) => {
-              const isActive = activeTab === item.id;
+              const isActive =
+                activeTab === item.id ||
+                (item.id === 'saved' && activeTab === 'collection') ||
+                (item.id === 'explore' && activeTab === 'discovery');
               return (
                 <button
                   key={item.id}
@@ -302,6 +319,18 @@ export function ExploreNavbar({
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={() => handleSelectTab('knowledge')}
+              className="flex min-h-[44px] items-center justify-between rounded-xl px-3.5 text-left text-sm font-medium text-[#4B6B8A] hover:bg-white/70 hover:text-[#17324D] dark:text-[#A6978E] dark:hover:bg-[#191316] dark:hover:text-[#E9DED5]"
+            >
+              <span>Knowledge &amp; Review</span>
+              {pendingReviewCount > 0 && (
+                <span className="rounded-full bg-rose-600 px-2 py-0.5 font-mono text-[11px] font-bold text-white">
+                  {pendingReviewCount}
+                </span>
+              )}
+            </button>
           </div>
         </nav>
       )}

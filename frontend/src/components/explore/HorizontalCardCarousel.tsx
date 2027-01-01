@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent,
@@ -29,19 +30,13 @@ export interface HorizontalCardCarouselProps<T> {
   trackAriaLabel: string;
   trackTestId?: string;
   headerAction?: ReactNode;
-  /** Changing this key resets scroll position smoothly to 0 (e.g. when a country filter changes). */
   resetKey?: string;
-  /** Enables subtle viewport scroll-reveal stagger on each slide. */
   revealSlides?: boolean;
-  /** Shows a visible horizontal side scrollbar and floating side-scroll edge controls on the track. */
   showSideScroll?: boolean;
+  /** Enables seamless infinite loop scrolling (never hits a dead end). */
+  infinite?: boolean;
 }
 
-/**
- * Shared horizontal card carousel used by Explore Countries and Popular Cities.
- * Supports left/right buttons, mouse click-and-drag panning, trackpad/wheel scroll,
- * touch swipe, keyboard arrow keys, scroll snapping, and partial next-card peeking.
- */
 export function HorizontalCardCarousel<T>({
   items,
   getItemKey,
@@ -59,9 +54,11 @@ export function HorizontalCardCarousel<T>({
   resetKey,
   revealSlides = false,
   showSideScroll = false,
+  infinite = false,
 }: HorizontalCardCarouselProps<T>) {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const firstSlideRef = useRef<HTMLDivElement | null>(null);
+  const isLoopingRef = useRef(false);
   const dragStateRef = useRef({
     active: false,
     pointerId: -1,
@@ -74,9 +71,61 @@ export function HorizontalCardCarousel<T>({
   const [canScrollPrev, setCanScrollPrev] = useState(false);
   const [canScrollNext, setCanScrollNext] = useState(items.length > 1);
 
+  const isInfiniteActive = infinite && items.length >= 2;
+
+  // Render 3 contiguous sets in infinite mode so scrolling left or right loops seamlessly
+  const renderedSlides = useMemo(() => {
+    if (!isInfiniteActive) {
+      return items.map((item, idx) => ({ item, key: getItemKey(item), copy: 0, origIndex: idx }));
+    }
+    const copies = [0, 1, 2];
+    const out: Array<{ item: T; key: string; copy: number; origIndex: number }> = [];
+    for (const copy of copies) {
+      items.forEach((item, idx) => {
+        out.push({ item, key: `${copy}-${getItemKey(item)}`, copy, origIndex: idx });
+      });
+    }
+    return out;
+  }, [items, getItemKey, isInfiniteActive]);
+
+  const getOneSetWidth = useCallback((el: HTMLDivElement): number => {
+    if (!isInfiniteActive) return 0;
+    return el.scrollWidth / 3;
+  }, [isInfiniteActive]);
+
+  const recenterIfInfinite = useCallback(
+    (el: HTMLDivElement) => {
+      if (!isInfiniteActive || isLoopingRef.current) return;
+      const oneSet = getOneSetWidth(el);
+      if (oneSet <= 0) return;
+
+      if (el.scrollLeft < oneSet * 0.35) {
+        isLoopingRef.current = true;
+        const prevBehavior = el.style.scrollBehavior;
+        el.style.scrollBehavior = 'auto';
+        el.scrollLeft += oneSet;
+        el.style.scrollBehavior = prevBehavior;
+        isLoopingRef.current = false;
+      } else if (el.scrollLeft >= oneSet * 1.65) {
+        isLoopingRef.current = true;
+        const prevBehavior = el.style.scrollBehavior;
+        el.style.scrollBehavior = 'auto';
+        el.scrollLeft -= oneSet;
+        el.style.scrollBehavior = prevBehavior;
+        isLoopingRef.current = false;
+      }
+    },
+    [isInfiniteActive, getOneSetWidth],
+  );
+
   const syncBoundaries = useCallback(() => {
     const el = trackRef.current;
     if (!el) return;
+    if (isInfiniteActive) {
+      setCanScrollPrev(true);
+      setCanScrollNext(true);
+      return;
+    }
     const nextState = getCarouselBoundaryState({
       scrollLeft: el.scrollLeft,
       clientWidth: el.clientWidth,
@@ -84,28 +133,42 @@ export function HorizontalCardCarousel<T>({
     });
     setCanScrollPrev(nextState.canScrollPrev);
     setCanScrollNext(nextState.canScrollNext);
-  }, []);
+  }, [isInfiniteActive]);
 
+  // Position at start of middle set on mount / resetKey / item count change
   useEffect(() => {
     const el = trackRef.current;
     if (!el) return;
+    if (isInfiniteActive) {
+      const frame = window.requestAnimationFrame(() => {
+        const oneSet = el.scrollWidth / 3;
+        if (oneSet > 0) {
+          el.style.scrollBehavior = 'auto';
+          el.scrollLeft = oneSet;
+          el.style.scrollBehavior = '';
+        }
+        syncBoundaries();
+      });
+      return () => window.cancelAnimationFrame(frame);
+    }
     if (resetKey !== undefined) {
       el.scrollLeft = 0;
     }
     syncBoundaries();
-  }, [resetKey, items.length, syncBoundaries]);
+  }, [resetKey, items.length, isInfiniteActive, syncBoundaries]);
 
   useEffect(() => {
     syncBoundaries();
     const el = trackRef.current;
     if (!el) return;
 
-    const handleScroll = () => syncBoundaries();
+    const handleScroll = () => {
+      recenterIfInfinite(el);
+      syncBoundaries();
+    };
     el.addEventListener('scroll', handleScroll, { passive: true });
     window.addEventListener('resize', syncBoundaries, { passive: true });
 
-    // Translate vertical mouse-wheel scrolling into smooth horizontal side-scroll
-    // while hovered over the carousel, releasing back to page scroll at either edge.
     let wheelSnapTimer: number | null = null;
     const handleWheel = (event: WheelEvent) => {
       if (event.ctrlKey) return;
@@ -123,16 +186,19 @@ export function HorizontalCardCarousel<T>({
             ? event.deltaY * el.clientWidth * 0.85
             : event.deltaY;
 
-      const atStart = el.scrollLeft <= 1;
-      const atEnd = el.scrollLeft >= maxScrollLeft - 1;
-      if ((delta < 0 && atStart) || (delta > 0 && atEnd)) {
-        return;
+      if (!isInfiniteActive) {
+        const atStart = el.scrollLeft <= 1;
+        const atEnd = el.scrollLeft >= maxScrollLeft - 1;
+        if ((delta < 0 && atStart) || (delta > 0 && atEnd)) {
+          return;
+        }
       }
 
       event.preventDefault();
       el.style.scrollSnapType = 'none';
       el.style.scrollBehavior = 'auto';
       el.scrollLeft = Math.max(0, Math.min(maxScrollLeft, el.scrollLeft + delta));
+      recenterIfInfinite(el);
       syncBoundaries();
 
       if (wheelSnapTimer !== null) {
@@ -160,36 +226,43 @@ export function HorizontalCardCarousel<T>({
       window.removeEventListener('resize', syncBoundaries);
       resizeObserver?.disconnect();
     };
-  }, [syncBoundaries, items.length]);
+  }, [syncBoundaries, recenterIfInfinite, isInfiniteActive, items.length]);
 
-  const scrollByDirection = useCallback((direction: 'prev' | 'next') => {
-    const el = trackRef.current;
-    if (!el) return;
+  const scrollByDirection = useCallback(
+    (direction: 'prev' | 'next') => {
+      const el = trackRef.current;
+      if (!el) return;
 
-    const slideWidth = firstSlideRef.current?.getBoundingClientRect().width ?? 0;
-    const styles = window.getComputedStyle(el);
-    const gapPx = Number.parseFloat(styles.columnGap || styles.gap || '20') || 20;
-    const stride = slideWidth > 0 ? slideWidth + gapPx : 0;
+      recenterIfInfinite(el);
 
-    const targetLeft = computeCarouselNextScrollLeft(
-      {
-        scrollLeft: el.scrollLeft,
-        clientWidth: el.clientWidth,
-        scrollWidth: el.scrollWidth,
-      },
-      direction,
-      stride,
-    );
+      const slideWidth = firstSlideRef.current?.getBoundingClientRect().width ?? 0;
+      const styles = window.getComputedStyle(el);
+      const gapPx = Number.parseFloat(styles.columnGap || styles.gap || '20') || 20;
+      const stride = slideWidth > 0 ? slideWidth + gapPx : el.clientWidth * 0.65;
 
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const targetLeft = isInfiniteActive
+        ? el.scrollLeft + (direction === 'next' ? stride : -stride)
+        : computeCarouselNextScrollLeft(
+            {
+              scrollLeft: el.scrollLeft,
+              clientWidth: el.clientWidth,
+              scrollWidth: el.scrollWidth,
+            },
+            direction,
+            stride,
+          );
 
-    el.scrollTo({
-      left: targetLeft,
-      behavior: prefersReducedMotion ? 'auto' : 'smooth',
-    });
-  }, []);
+      const prefersReducedMotion =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+      el.scrollTo({
+        left: targetLeft,
+        behavior: prefersReducedMotion ? 'auto' : 'smooth',
+      });
+    },
+    [isInfiniteActive, recenterIfInfinite],
+  );
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'ArrowRight') {
@@ -201,7 +274,6 @@ export function HorizontalCardCarousel<T>({
     }
   };
 
-  // Mouse click-and-drag panning (touch & trackpad use native overflow scrolling directly)
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType !== 'mouse' || event.button !== 0) return;
     const el = trackRef.current;
@@ -231,6 +303,7 @@ export function HorizontalCardCarousel<T>({
 
     if (drag.moved) {
       el.scrollLeft = drag.startScrollLeft - deltaX;
+      recenterIfInfinite(el);
     }
   };
 
@@ -242,7 +315,6 @@ export function HorizontalCardCarousel<T>({
     if (drag.moved) {
       el?.releasePointerCapture?.(event.pointerId);
       setIsDragging(false);
-      // Reset moved flag after the click phase so a genuine drag never triggers card navigation
       window.setTimeout(() => {
         dragStateRef.current.moved = false;
       }, 0);
@@ -255,7 +327,6 @@ export function HorizontalCardCarousel<T>({
 
   return (
     <div className="space-y-5">
-      {/* Header row with title, optional action/filter chip, and left/right carousel controls */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p
@@ -288,7 +359,7 @@ export function HorizontalCardCarousel<T>({
               onClick={() => scrollByDirection('prev')}
               disabled={!canScrollPrev}
               aria-label={prevButtonAriaLabel}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#9FD0F6] bg-white/88 text-[#2463A6] shadow-[0_6px_18px_rgba(36,99,166,0.12)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:border-[#3987D8] hover:bg-white hover:text-[#17324D] hover:shadow-[0_10px_24px_rgba(36,99,166,0.2)] active:translate-y-0 active:scale-95 disabled:pointer-events-none disabled:opacity-35 disabled:shadow-none dark:border-[#E9DED5]/[0.14] dark:bg-[#191316]/90 dark:text-[#E9DED5] dark:shadow-[0_8px_20px_rgba(0,0,0,0.4)] dark:hover:border-[#C48650]/55 dark:hover:bg-[#261419] dark:hover:text-[#F4E6DA] dark:disabled:opacity-30"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#9FD0F6] bg-white/88 text-[#2463A6] shadow-[0_6px_18px_rgba(36,99,166,0.12)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:border-[#3987D8] hover:bg-white hover:text-[#17324D] active:scale-95 disabled:pointer-events-none disabled:opacity-35 dark:border-[#E9DED5]/[0.14] dark:bg-[#191316]/90 dark:text-[#E9DED5] dark:hover:border-[#C48650]/55 dark:hover:bg-[#261419]"
             >
               <ChevronLeft className="h-4.5 w-4.5" aria-hidden="true" />
             </button>
@@ -297,7 +368,7 @@ export function HorizontalCardCarousel<T>({
               onClick={() => scrollByDirection('next')}
               disabled={!canScrollNext}
               aria-label={nextButtonAriaLabel}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#9FD0F6] bg-white/88 text-[#2463A6] shadow-[0_6px_18px_rgba(36,99,166,0.12)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:border-[#3987D8] hover:bg-white hover:text-[#17324D] hover:shadow-[0_10px_24px_rgba(36,99,166,0.2)] active:translate-y-0 active:scale-95 disabled:pointer-events-none disabled:opacity-35 disabled:shadow-none dark:border-[#E9DED5]/[0.14] dark:bg-[#191316]/90 dark:text-[#E9DED5] dark:shadow-[0_8px_20px_rgba(0,0,0,0.4)] dark:hover:border-[#C48650]/55 dark:hover:bg-[#261419] dark:hover:text-[#F4E6DA] dark:disabled:opacity-30"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#9FD0F6] bg-white/88 text-[#2463A6] shadow-[0_6px_18px_rgba(36,99,166,0.12)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:border-[#3987D8] hover:bg-white hover:text-[#17324D] active:scale-95 disabled:pointer-events-none disabled:opacity-35 dark:border-[#E9DED5]/[0.14] dark:bg-[#191316]/90 dark:text-[#E9DED5] dark:hover:border-[#C48650]/55 dark:hover:bg-[#261419]"
             >
               <ChevronRight className="h-4.5 w-4.5" aria-hidden="true" />
             </button>
@@ -305,7 +376,6 @@ export function HorizontalCardCarousel<T>({
         </div>
       </div>
 
-      {/* Continuous horizontal scroll-snap track (zero page-level horizontal overflow) */}
       <div className="relative min-w-0">
         <div
           ref={trackRef}
@@ -325,21 +395,21 @@ export function HorizontalCardCarousel<T>({
           } flex gap-5 overflow-x-auto pr-1 focus-visible:rounded-2xl ${
             isDragging
               ? 'cursor-grabbing select-none snap-none'
-              : 'cursor-grab snap-x snap-mandatory scroll-smooth'
+              : 'cursor-grab snap-x snap-proximity'
           }`}
           style={{ WebkitOverflowScrolling: 'touch' }}
         >
-          {items.map((item, index) => {
-            const content = renderItem(item, { shouldIgnoreClick });
+          {renderedSlides.map((slide, idx) => {
+            const content = renderItem(slide.item, { shouldIgnoreClick });
             return (
               <div
-                key={getItemKey(item)}
-                ref={index === 0 ? firstSlideRef : undefined}
-                className="w-[84%] shrink-0 snap-start sm:w-[calc((100%-20px)/2.22)] lg:w-[calc((100%-40px)/3.22)]"
+                key={slide.key}
+                ref={idx === 0 ? firstSlideRef : undefined}
+                className="w-[84%] shrink-0 snap-start sm:w-[calc((100%-20px)/2.22)] lg:w-[calc((100%-40px)/3.22)] xl:w-[calc((100%-60px)/4.22)] 2xl:w-[calc((100%-80px)/5.22)]"
               >
-                {revealSlides ? (
+                {revealSlides && !isInfiniteActive ? (
                   <ScrollReveal
-                    staggerIndex={index < 4 ? index : 0}
+                    staggerIndex={slide.origIndex < 4 ? slide.origIndex : 0}
                     staggerStepMs={75}
                     className="h-full"
                   >
@@ -353,13 +423,12 @@ export function HorizontalCardCarousel<T>({
           })}
         </div>
 
-        {/* Floating side-scroll edge controls when showSideScroll is active */}
         {showSideScroll && canScrollPrev && (
           <button
             type="button"
             onClick={() => scrollByDirection('prev')}
             aria-label={`${prevButtonAriaLabel} (side control)`}
-            className="absolute left-2.5 top-[44%] z-10 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-[#9FD0F6] bg-white/92 text-[#2463A6] shadow-[0_10px_24px_rgba(16,41,66,0.22)] backdrop-blur-md transition-all duration-200 hover:scale-105 hover:border-[#2463A6] hover:bg-white hover:text-[#17324D] active:scale-95 dark:border-[#C48650]/45 dark:bg-[#191316]/90 dark:text-[#E9DED5] dark:shadow-[0_10px_28px_rgba(0,0,0,0.65)] dark:hover:border-[#C48650] dark:hover:bg-[#261419] sm:inline-flex"
+            className="absolute left-2.5 top-[44%] z-10 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-[#9FD0F6] bg-white/92 text-[#2463A6] shadow-[0_10px_24px_rgba(16,41,66,0.22)] backdrop-blur-md transition-all duration-200 hover:scale-105 hover:border-[#2463A6] hover:bg-white active:scale-95 dark:border-[#C48650]/45 dark:bg-[#191316]/90 dark:text-[#E9DED5] dark:hover:border-[#C48650] dark:hover:bg-[#261419] sm:inline-flex"
           >
             <ChevronLeft className="h-5 w-5" aria-hidden="true" />
           </button>
@@ -370,7 +439,7 @@ export function HorizontalCardCarousel<T>({
             type="button"
             onClick={() => scrollByDirection('next')}
             aria-label={`${nextButtonAriaLabel} (side control)`}
-            className="absolute right-2.5 top-[44%] z-10 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-[#9FD0F6] bg-white/92 text-[#2463A6] shadow-[0_10px_24px_rgba(16,41,66,0.22)] backdrop-blur-md transition-all duration-200 hover:scale-105 hover:border-[#2463A6] hover:bg-white hover:text-[#17324D] active:scale-95 dark:border-[#C48650]/45 dark:bg-[#191316]/90 dark:text-[#E9DED5] dark:shadow-[0_10px_28px_rgba(0,0,0,0.65)] dark:hover:border-[#C48650] dark:hover:bg-[#261419] sm:inline-flex"
+            className="absolute right-2.5 top-[44%] z-10 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-[#9FD0F6] bg-white/92 text-[#2463A6] shadow-[0_10px_24px_rgba(16,41,66,0.22)] backdrop-blur-md transition-all duration-200 hover:scale-105 hover:border-[#2463A6] hover:bg-white active:scale-95 dark:border-[#C48650]/45 dark:bg-[#191316]/90 dark:text-[#E9DED5] dark:hover:border-[#C48650] dark:hover:bg-[#261419] sm:inline-flex"
           >
             <ChevronRight className="h-5 w-5" aria-hidden="true" />
           </button>

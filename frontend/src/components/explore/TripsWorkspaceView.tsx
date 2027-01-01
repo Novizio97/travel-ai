@@ -1,8 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
   Calendar,
+  Clock,
   ExternalLink,
+  Hotel,
   Lock,
   MapPin,
   Plus,
@@ -10,6 +12,7 @@ import {
   Sparkles,
   Trash2,
   Unlock,
+  Users,
 } from 'lucide-react';
 import { pollJobUntilDone, travelApi } from '../../services/travelApi';
 import type { ExplorePlace, TripRecord } from '../../types/explore';
@@ -29,29 +32,34 @@ export function TripsWorkspaceView({
 }: TripsWorkspaceViewProps) {
   const [trips, setTrips] = useState<TripRecord[]>([]);
   const [selectedTripId, setSelectedTripId] = useState<string | null>(null);
+  const [selectedDayFilter, setSelectedDayFilter] = useState<number | 'all'>('all');
   const [loading, setLoading] = useState(true);
   const [showNewForm, setShowNewForm] = useState(false);
 
   // Create form state
   const [name, setName] = useState('');
   const [countryName, setCountryName] = useState('Japan');
-  const [cityName, setCityName] = useState('Fukuoka');
+  const [cityName, setCityName] = useState('Tokyo');
   const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
   const [endDate, setEndDate] = useState(
-    new Date(Date.now() + 2 * 86400_000).toISOString().slice(0, 10),
+    new Date(Date.now() + 3 * 86400_000).toISOString().slice(0, 10),
   );
   const [hotelName, setHotelName] = useState('');
   const [travelersCount, setTravelersCount] = useState(2);
   const [preferences, setPreferences] = useState('');
 
-  // Generation state
+  // Day planning state
   const [generatingDay, setGeneratingDay] = useState<number | null>(null);
   const [shortageBanner, setShortageBanner] = useState<{
     message: string;
     query: string;
   } | null>(null);
   const [manualPlaceDay, setManualPlaceDay] = useState<number | null>(null);
+  const [manualPlaceQuery, setManualPlaceQuery] = useState('');
   const [manualPlaceId, setManualPlaceId] = useState('');
+  const [manualStartTime, setManualStartTime] = useState('10:00');
+  const [manualDuration, setManualDuration] = useState(90);
+  const [manualNotes, setManualNotes] = useState('');
 
   const refreshTrips = async (focusId?: string) => {
     setLoading(true);
@@ -74,6 +82,43 @@ export function TripsWorkspaceView({
 
   const activeTrip = trips.find((t) => t.id === selectedTripId) ?? trips[0] ?? null;
 
+  useEffect(() => {
+    setSelectedDayFilter('all');
+  }, [activeTrip?.id]);
+
+  // Prioritize places from this trip's city first in the manual stop picker
+  const filteredPickerPlaces = useMemo(() => {
+    const q = manualPlaceQuery.trim().toLowerCase();
+    const tripCity = (activeTrip?.cityName || '').toLowerCase();
+    return [...places]
+      .filter((p) => {
+        if (!q) return true;
+        return (
+          p.name.toLowerCase().includes(q) ||
+          p.cityName.toLowerCase().includes(q) ||
+          (p.district || '').toLowerCase().includes(q) ||
+          (p.category || '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        const aMatch = a.cityName.toLowerCase() === tripCity ? 1 : 0;
+        const bMatch = b.cityName.toLowerCase() === tripCity ? 1 : 0;
+        if (aMatch !== bMatch) return bMatch - aMatch;
+        return a.name.localeCompare(b.name);
+      });
+  }, [places, manualPlaceQuery, activeTrip?.cityName]);
+
+  const totalScheduledStops = useMemo(() => {
+    if (!activeTrip) return 0;
+    return activeTrip.days.reduce((sum, d) => sum + d.items.length, 0);
+  }, [activeTrip]);
+
+  const visibleDays = useMemo(() => {
+    if (!activeTrip) return [];
+    if (selectedDayFilter === 'all') return activeTrip.days;
+    return activeTrip.days.filter((d) => d.dayNumber === selectedDayFilter);
+  }, [activeTrip, selectedDayFilter]);
+
   const handleCreateTrip = async (e: FormEvent) => {
     e.preventDefault();
     try {
@@ -92,9 +137,9 @@ export function TripsWorkspaceView({
       setHotelName('');
       setPreferences('');
       await refreshTrips(created.id);
-      onToast(`Trip "${created.name}" berhasil dibuat.`);
+      onToast(`Plan Trip "${created.name}" berhasil dibuat.`);
     } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Gagal membuat trip.');
+      onToast(err instanceof Error ? err.message : 'Gagal membuat plan trip.');
     }
   };
 
@@ -105,7 +150,7 @@ export function TripsWorkspaceView({
       const { job } = await travelApi.generateTripDay(tripId, dayNumber, 4);
       const finished = await pollJobUntilDone(job.id);
       if (finished.status !== 'succeeded' || !finished.result) {
-        onToast(finished.errorMessage || 'Gagal menyusun itinerary hari ini.');
+        onToast(finished.errorMessage || 'Gagal menyusun rencana hari ini.');
         return;
       }
       const res = finished.result as {
@@ -127,7 +172,7 @@ export function TripsWorkspaceView({
         });
       }
       onToast(
-        `Hari ${dayNumber} diperbarui dari database lokal (${res.lockedPreserved ?? 0} item terkunci dipertahankan).`,
+        `Hari ${dayNumber} disusun otomatis dari Saved Places (${res.lockedPreserved ?? 0} item terkunci dipertahankan).`,
       );
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Gagal menjalankan planner lokal.');
@@ -144,6 +189,20 @@ export function TripsWorkspaceView({
     setTrips((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
   };
 
+  const handleUpdateTime = async (
+    dayNumber: number,
+    itemId: string,
+    startTime: string,
+    durationMinutes: number,
+  ) => {
+    if (!activeTrip) return;
+    const updated = await travelApi.updateItineraryItem(activeTrip.id, dayNumber, itemId, {
+      startTime,
+      durationMinutes,
+    });
+    setTrips((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+  };
+
   const handleShiftOrder = async (dayNumber: number, itemId: string, nextOrder: number) => {
     if (!activeTrip) return;
     const updated = await travelApi.updateItineraryItem(activeTrip.id, dayNumber, itemId, {
@@ -156,11 +215,16 @@ export function TripsWorkspaceView({
     if (!activeTrip || !manualPlaceId) return;
     const updated = await travelApi.addItineraryItem(activeTrip.id, dayNumber, {
       placeId: manualPlaceId,
+      startTime: manualStartTime,
+      durationMinutes: manualDuration,
+      notes: manualNotes.trim(),
     });
     setTrips((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
     setManualPlaceDay(null);
     setManualPlaceId('');
-    onToast('Tempat dari database ditambahkan ke jadwal.');
+    setManualPlaceQuery('');
+    setManualNotes('');
+    onToast('Tempat ditambahkan ke Plan Trip.');
   };
 
   const handleRemoveStop = async (dayNumber: number, itemId: string) => {
@@ -173,7 +237,7 @@ export function TripsWorkspaceView({
     await travelApi.deleteTrip(tripId);
     setSelectedTripId(null);
     await refreshTrips();
-    onToast('Trip dihapus.');
+    onToast('Plan Trip dihapus.');
   };
 
   return (
@@ -182,13 +246,13 @@ export function TripsWorkspaceView({
         <div>
           <div className="flex items-center gap-2.5 text-xs font-medium text-[#2463A6] dark:text-[#C48650]">
             <Calendar className="h-3.5 w-3.5" />
-            <span>Database-Grounded Itinerary · Zero Hallucinated Places</span>
+            <span>Plan Trip · Susun Rencana Perjalanan Harian</span>
           </div>
           <h1 className="mt-2 font-serif text-3xl font-semibold tracking-tight text-[#17324D] dark:text-[#E9DED5] sm:text-4xl">
-            Trip &amp; Itinerary Planner
+            Plan Trip
           </h1>
           <p className="mt-2 max-w-2xl text-sm text-[#24476B] dark:text-[#B4A49B]">
-            Susun rencana harian hanya dari tempat valid dalam SQLite lokal. Kunci item favorit, geser urutan, atau regenerate satu hari tanpa menimpa bagian terkunci.
+            Atur jadwal per hari dari daftar Saved Places Anda — pilih manual atau susun otomatis dengan AI lokal, atur jam kunjungan, kunci jadwal wajib, dan buka rute per segmen.
           </p>
         </div>
 
@@ -198,7 +262,7 @@ export function TripsWorkspaceView({
           className="inline-flex min-h-[42px] items-center gap-2 self-start rounded-full bg-[#2463A6] px-5 py-2 text-xs font-semibold text-white shadow-[0_8px_20px_rgba(36,99,166,0.22)] hover:bg-[#1D538E] dark:border dark:border-[#C48650]/30 dark:bg-[#682A30] dark:text-[#E9DED5] dark:hover:bg-[#7D343A] sm:self-auto"
         >
           <Plus className="h-4 w-4" />
-          <span>{showNewForm ? 'Tutup Form Trip' : 'Buat Trip Baru'}</span>
+          <span>{showNewForm ? 'Tutup Form' : 'Buat Plan Trip Baru'}</span>
         </button>
       </header>
 
@@ -208,14 +272,14 @@ export function TripsWorkspaceView({
           className="space-y-4 rounded-3xl border border-[#B8E0FA] bg-white/92 p-6 shadow-sm dark:border-[#E9DED5]/[0.09] dark:bg-[#191316]/92"
         >
           <h2 className="font-serif text-xl font-semibold text-[#17324D] dark:text-[#E9DED5]">
-            Rencana Trip Baru
+            Plan Trip Baru
           </h2>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <input
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Nama Trip (cth. Kyushu Food Trip)"
+              placeholder="Nama Trip (cth. Japan Spring 2026)"
               className="rounded-xl border border-[#B8E0FA] bg-white px-3.5 py-2 text-sm dark:border-[#E9DED5]/[0.12] dark:bg-[#120E12]"
             />
             <input
@@ -229,7 +293,7 @@ export function TripsWorkspaceView({
               required
               value={cityName}
               onChange={(e) => setCityName(e.target.value)}
-              placeholder="Kota (cth. Fukuoka)"
+              placeholder="Kota utama (cth. Tokyo / Osaka)"
               className="rounded-xl border border-[#B8E0FA] bg-white px-3.5 py-2 text-sm dark:border-[#E9DED5]/[0.12] dark:bg-[#120E12]"
             />
             <input
@@ -258,14 +322,14 @@ export function TripsWorkspaceView({
             <input
               value={hotelName}
               onChange={(e) => setHotelName(e.target.value)}
-              placeholder="Hotel / area menginap (opsional)"
+              placeholder="Hotel / base area menginap (opsional)"
               className="rounded-xl border border-[#B8E0FA] bg-white px-3.5 py-2 text-sm dark:border-[#E9DED5]/[0.12] dark:bg-[#120E12] sm:col-span-3"
             />
             <textarea
               rows={2}
               value={preferences}
               onChange={(e) => setPreferences(e.target.value)}
-              placeholder="Arahan bebas: misal fokus kuliner ramen sekitar Hakata, santai di sore hari..."
+              placeholder="Arahan bebas: misal fokus kuliner ramen & belanja di Shinjuku/Shibuya, berangkat santai jam 10..."
               className="rounded-xl border border-[#B8E0FA] bg-white px-3.5 py-2 text-sm dark:border-[#E9DED5]/[0.12] dark:bg-[#120E12] sm:col-span-3"
             />
           </div>
@@ -274,7 +338,7 @@ export function TripsWorkspaceView({
               type="submit"
               className="rounded-full bg-[#2463A6] px-5 py-2 text-xs font-semibold text-white hover:bg-[#1D538E] dark:bg-[#682A30] dark:text-[#E9DED5]"
             >
-              Simpan Trip
+              Simpan Plan Trip
             </button>
           </div>
         </form>
@@ -292,24 +356,24 @@ export function TripsWorkspaceView({
             className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-amber-700 px-3.5 py-1.5 font-semibold text-white hover:bg-amber-800"
           >
             <Sparkles className="h-3.5 w-3.5" />
-            <span>Cari Tempat dengan AI Discovery</span>
+            <span>Ask TRAVEL AI</span>
           </button>
         </div>
       )}
 
       {loading ? (
-        <p className="text-sm text-[#4B6B8A] dark:text-[#A6978E]">Memuat daftar trip...</p>
+        <p className="text-sm text-[#4B6B8A] dark:text-[#A6978E]">Memuat Plan Trip...</p>
       ) : trips.length === 0 ? (
         <div className="rounded-3xl border border-dashed border-[#9FD0F6] bg-white/80 p-10 text-center dark:border-[#E9DED5]/[0.12] dark:bg-[#191316]/80">
-          <p className="font-serif text-xl font-semibold">Belum ada rencana trip</p>
+          <p className="font-serif text-xl font-semibold">Belum ada Plan Trip</p>
           <p className="mt-2 text-xs text-[#4B6B8A] dark:text-[#A6978E]">
-            Buat trip pertama Anda untuk menyusun itinerary harian dari koleksi tempat lokal.
+            Klik &ldquo;Buat Plan Trip Baru&rdquo; untuk mulai menyusun jadwal harian dari Saved Places Anda.
           </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Trip Selector Sidebar */}
-          <aside className="space-y-3 lg:col-span-4">
+          {/* Trip List Sidebar */}
+          <aside className="space-y-3 lg:col-span-3">
             {trips.map((trip) => {
               const isSelected = activeTrip?.id === trip.id;
               return (
@@ -331,7 +395,7 @@ export function TripsWorkspaceView({
                         {trip.name}
                       </h3>
                       <p className="mt-0.5 text-xs text-[#4B6B8A] dark:text-[#A6978E]">
-                        {trip.cityName}, {trip.countryName} · {trip.travelersCount} orang
+                        {trip.cityName}, {trip.countryName}
                       </p>
                       <p className="mt-1 font-mono text-[11px] text-[#58738D] dark:text-[#8A7B73]">
                         {trip.startDate} → {trip.endDate} ({trip.days.length} hari)
@@ -343,26 +407,83 @@ export function TripsWorkspaceView({
                         e.stopPropagation();
                         void handleDeleteTrip(trip.id);
                       }}
-                      aria-label="Hapus trip"
+                      aria-label="Hapus plan trip"
                       className="rounded-full p-1.5 text-[#58738D] hover:bg-rose-100 hover:text-rose-600 dark:hover:bg-rose-950/50"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
-                  {trip.hotelName && (
-                    <p className="mt-2 text-[11px] text-[#4B6B8A] dark:text-[#B4A49B]">
-                      Hotel: {trip.hotelName}
-                    </p>
-                  )}
                 </div>
               );
             })}
           </aside>
 
-          {/* Active Trip Days */}
+          {/* Active Plan Trip Workspace */}
           {activeTrip && (
-            <div className="space-y-5 lg:col-span-8">
-              {activeTrip.days.map((day) => (
+            <div className="space-y-5 lg:col-span-9">
+              {/* Trip Summary Strip */}
+              <div className="grid grid-cols-2 gap-3 rounded-3xl border border-[#B8E0FA] bg-white/92 p-4 text-xs dark:border-[#E9DED5]/[0.09] dark:bg-[#191316]/90 sm:grid-cols-4">
+                <div className="flex items-center gap-2.5">
+                  <MapPin className="h-4 w-4 text-[#2463A6] dark:text-[#C48650]" />
+                  <div>
+                    <p className="text-[11px] text-[#58738D] dark:text-[#A6978E]">Destinasi</p>
+                    <p className="font-semibold">{activeTrip.cityName}, {activeTrip.countryName}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <Hotel className="h-4 w-4 text-[#2463A6] dark:text-[#C48650]" />
+                  <div className="min-w-0">
+                    <p className="text-[11px] text-[#58738D] dark:text-[#A6978E]">Hotel / Base</p>
+                    <p className="truncate font-semibold">{activeTrip.hotelName || 'Belum dipilih'}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <Users className="h-4 w-4 text-[#2463A6] dark:text-[#C48650]" />
+                  <div>
+                    <p className="text-[11px] text-[#58738D] dark:text-[#A6978E]">Peserta</p>
+                    <p className="font-semibold">{activeTrip.travelersCount} orang</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <Clock className="h-4 w-4 text-[#2463A6] dark:text-[#C48650]" />
+                  <div>
+                    <p className="text-[11px] text-[#58738D] dark:text-[#A6978E]">Total Jadwal</p>
+                    <p className="font-semibold">{totalScheduledStops} tempat · {activeTrip.days.length} hari</p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Day Filter Pills */}
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedDayFilter('all')}
+                  className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                    selectedDayFilter === 'all'
+                      ? 'bg-[#2463A6] text-white dark:bg-[#682A30] dark:text-[#E9DED5]'
+                      : 'border border-[#B8E0FA] bg-white/85 text-[#4B6B8A] dark:border-[#E9DED5]/[0.1] dark:bg-[#191316] dark:text-[#A6978E]'
+                  }`}
+                >
+                  Semua Hari ({activeTrip.days.length})
+                </button>
+                {activeTrip.days.map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => setSelectedDayFilter(d.dayNumber)}
+                    className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                      selectedDayFilter === d.dayNumber
+                        ? 'bg-[#2463A6] text-white dark:bg-[#682A30] dark:text-[#E9DED5]'
+                        : 'border border-[#B8E0FA] bg-white/85 text-[#4B6B8A] dark:border-[#E9DED5]/[0.1] dark:bg-[#191316] dark:text-[#A6978E]'
+                    }`}
+                  >
+                    Hari {d.dayNumber} ({d.items.length})
+                  </button>
+                ))}
+              </div>
+
+              {/* Day Cards */}
+              {visibleDays.map((day) => (
                 <section
                   key={day.id}
                   className="rounded-3xl border border-[#B8E0FA] bg-white/92 p-5 shadow-xs dark:border-[#E9DED5]/[0.09] dark:bg-[#191316]/90 sm:p-6"
@@ -373,7 +494,7 @@ export function TripsWorkspaceView({
                         Hari {day.dayNumber} · {day.tripDate}
                       </h3>
                       <p className="text-xs text-[#58738D] dark:text-[#A6978E]">
-                        {day.items.length} tempat terjadwal (semua terverifikasi dari SQLite)
+                        {day.items.length} tempat terjadwal
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -399,40 +520,75 @@ export function TripsWorkspaceView({
                         <span>
                           {generatingDay === day.dayNumber
                             ? 'Menyusun...'
-                            : 'Generate / Regenerate Hari'}
+                            : 'Auto-Plan Hari (AI Lokal)'}
                         </span>
                       </button>
                     </div>
                   </div>
 
                   {manualPlaceDay === day.dayNumber && (
-                    <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl border border-[#B8E0FA] bg-[#F1F8FF] p-3 dark:border-[#E9DED5]/[0.09] dark:bg-[#140F13]">
-                      <select
-                        value={manualPlaceId}
-                        onChange={(e) => setManualPlaceId(e.target.value)}
-                        className="min-w-[220px] flex-1 rounded-xl border border-[#B8E0FA] bg-white px-3 py-1.5 text-xs dark:border-[#E9DED5]/[0.12] dark:bg-[#120E12]"
-                      >
-                        <option value="">Pilih tempat dari database lokal...</option>
-                        {places.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name} ({p.cityName}, {p.countryName})
+                    <div className="mt-4 space-y-2.5 rounded-2xl border border-[#B8E0FA] bg-[#F1F8FF] p-4 dark:border-[#E9DED5]/[0.09] dark:bg-[#140F13]">
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-4">
+                        <input
+                          value={manualPlaceQuery}
+                          onChange={(e) => setManualPlaceQuery(e.target.value)}
+                          placeholder="Filter nama / daerah / kategori..."
+                          className="rounded-xl border border-[#B8E0FA] bg-white px-3 py-1.5 text-xs dark:border-[#E9DED5]/[0.12] dark:bg-[#120E12]"
+                        />
+                        <select
+                          value={manualPlaceId}
+                          onChange={(e) => setManualPlaceId(e.target.value)}
+                          className="rounded-xl border border-[#B8E0FA] bg-white px-3 py-1.5 text-xs dark:border-[#E9DED5]/[0.12] dark:bg-[#120E12] sm:col-span-3"
+                        >
+                          <option value="">
+                            Pilih dari Saved Places ({filteredPickerPlaces.length} tersedia)...
                           </option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        disabled={!manualPlaceId}
-                        onClick={() => void handleAddManualStop(day.dayNumber)}
-                        className="rounded-full bg-[#2463A6] px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-40 dark:bg-[#682A30]"
-                      >
-                        Tambahkan
-                      </button>
+                          {filteredPickerPlaces.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              [{p.cityName}] {p.name} {p.category ? `· ${p.category}` : ''}{' '}
+                              {p.district ? `(${p.district})` : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-4">
+                        <input
+                          type="time"
+                          value={manualStartTime}
+                          onChange={(e) => setManualStartTime(e.target.value)}
+                          className="rounded-xl border border-[#B8E0FA] bg-white px-3 py-1.5 text-xs dark:border-[#E9DED5]/[0.12] dark:bg-[#120E12]"
+                        />
+                        <input
+                          type="number"
+                          min={15}
+                          max={480}
+                          step={15}
+                          value={manualDuration}
+                          onChange={(e) => setManualDuration(Number(e.target.value))}
+                          placeholder="Durasi (menit)"
+                          className="rounded-xl border border-[#B8E0FA] bg-white px-3 py-1.5 text-xs dark:border-[#E9DED5]/[0.12] dark:bg-[#120E12]"
+                        />
+                        <input
+                          value={manualNotes}
+                          onChange={(e) => setManualNotes(e.target.value)}
+                          placeholder="Catatan singkat (opsional)..."
+                          className="rounded-xl border border-[#B8E0FA] bg-white px-3 py-1.5 text-xs dark:border-[#E9DED5]/[0.12] dark:bg-[#120E12]"
+                        />
+                        <button
+                          type="button"
+                          disabled={!manualPlaceId}
+                          onClick={() => void handleAddManualStop(day.dayNumber)}
+                          className="rounded-full bg-[#2463A6] px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-40 dark:bg-[#682A30]"
+                        >
+                          Tambahkan ke Hari {day.dayNumber}
+                        </button>
+                      </div>
                     </div>
                   )}
 
                   {day.items.length === 0 ? (
                     <p className="mt-4 text-xs italic text-[#58738D] dark:text-[#8A7B73]">
-                      Belum ada stop untuk hari ini. Klik &ldquo;Generate / Regenerate Hari&rdquo; atau tambah tempat manual dari koleksi.
+                      Belum ada tempat dijadwalkan untuk Hari {day.dayNumber}. Klik &ldquo;Tambah Tempat&rdquo; atau &ldquo;Auto-Plan Hari&rdquo;.
                     </p>
                   ) : (
                     <div className="mt-4 space-y-3">
@@ -444,11 +600,22 @@ export function TripsWorkspaceView({
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div>
                               <div className="flex flex-wrap items-center gap-2 text-xs">
-                                <span className="font-mono font-semibold text-[#2463A6] dark:text-[#C48650]">
-                                  {item.startTime}–{item.endTime}
-                                </span>
-                                <span className="text-[#58738D] dark:text-[#A6978E]">
-                                  ({item.durationMinutes} mnt)
+                                <input
+                                  type="time"
+                                  value={item.startTime}
+                                  onChange={(e) =>
+                                    void handleUpdateTime(
+                                      day.dayNumber,
+                                      item.id,
+                                      e.target.value,
+                                      item.durationMinutes,
+                                    )
+                                  }
+                                  aria-label={`Jam mulai ${item.placeName}`}
+                                  className="rounded-lg border border-[#B8E0FA] bg-white px-2 py-0.5 font-mono text-xs font-semibold text-[#2463A6] dark:border-[#E9DED5]/[0.12] dark:bg-[#191316] dark:text-[#C48650]"
+                                />
+                                <span className="font-mono text-[#58738D] dark:text-[#A6978E]">
+                                  → {item.endTime} ({item.durationMinutes} mnt)
                                 </span>
                                 {item.locked && (
                                   <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">
@@ -474,7 +641,7 @@ export function TripsWorkspaceView({
                               <button
                                 type="button"
                                 onClick={() => void handleToggleLock(day.dayNumber, item.id, item.locked)}
-                                title={item.locked ? 'Buka kunci' : 'Kunci item agar tidak tertimpa regenerate'}
+                                title={item.locked ? 'Buka kunci' : 'Kunci item'}
                                 className="rounded-full border border-[#B8E0FA] p-1.5 text-[#2463A6] hover:bg-white dark:border-[#E9DED5]/[0.12] dark:text-[#C48650]"
                               >
                                 {item.locked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}

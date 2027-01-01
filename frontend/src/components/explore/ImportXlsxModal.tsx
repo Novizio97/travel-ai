@@ -99,10 +99,11 @@ export function ImportXlsxModal({
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
           <p className="text-xs leading-relaxed text-[#4B6B8A] dark:text-[#B4A49B]">
-            Mendukung hasil <span className="font-mono">Export .xlsx</span> Travel AI maupun file Excel lain dengan kolom header{' '}
-            <strong className="text-[#17324D] dark:text-[#E9DED5]">Nama Tempat / Name</strong>,{' '}
-            <strong className="text-[#17324D] dark:text-[#E9DED5]">Negara / Country</strong>, dan{' '}
-            <strong className="text-[#17324D] dark:text-[#E9DED5]">Kota / City</strong>. Duplikat kuat otomatis digabung; baris tidak lengkap dilewati dengan laporan jelas.
+            Otomatis menganalisa sheet &amp; kolom Excel untuk memisahkan{' '}
+            <strong className="text-[#17324D] dark:text-[#E9DED5]">Hotel</strong>,{' '}
+            <strong className="text-[#17324D] dark:text-[#E9DED5]">Tempat Belanja</strong>,{' '}
+            <strong className="text-[#17324D] dark:text-[#E9DED5]">Restoran / Kafe / Wisata</strong>, serta{' '}
+            <strong className="text-[#17324D] dark:text-[#E9DED5]">Barang Belanja / Oleh-oleh</strong> (masuk otomatis ke tab Shopping). Duplikat kuat digabung aman tanpa duplikasi.
           </p>
 
           <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#9FD0F6] bg-[#F1F8FF]/70 px-4 py-6 text-center transition-colors hover:border-[#3987D8] dark:border-[#E9DED5]/[0.15] dark:bg-[#140F13] dark:hover:border-[#C48650]/50">
@@ -171,11 +172,25 @@ export function ImportXlsxModal({
                 <span>Import Selesai ({result.totalRows} baris diperiksa)</span>
               </div>
               <p>
-                Baru: <strong>{result.createdCount}</strong> · Digabung (duplikat kuat):{' '}
-                <strong>{result.mergedCount}</strong> · Masuk Review:{' '}
+                Tempat baru: <strong>{result.createdCount}</strong> · Digabung:{' '}
+                <strong>{result.mergedCount}</strong> · Review:{' '}
                 <strong>{result.reviewCount}</strong> · Dilewati:{' '}
                 <strong>{result.skippedCount}</strong>
               </p>
+              {((result.shoppingCreatedCount ?? 0) > 0 || (result.shoppingMergedCount ?? 0) > 0) && (
+                <p>
+                  Barang Belanja (tab Shopping): <strong>{result.shoppingCreatedCount ?? 0}</strong> baru ·{' '}
+                  <strong>{result.shoppingMergedCount ?? 0}</strong> sudah ada
+                </p>
+              )}
+              {result.categoryBreakdown && Object.keys(result.categoryBreakdown).length > 0 && (
+                <p className="text-[11px]">
+                  Analisa kategori:{' '}
+                  {Object.entries(result.categoryBreakdown)
+                    .map(([k, v]) => `${k} (${v})`)
+                    .join(' · ')}
+                </p>
+              )}
               {result.sheetSummaries && result.sheetSummaries.length > 0 && (
                 <div className="mt-2 max-h-28 overflow-y-auto rounded-xl bg-white/75 p-2 text-[11px] text-[#17324D] dark:bg-[#140F13] dark:text-[#E9DED5]">
                   {result.sheetSummaries.map((sh) => (

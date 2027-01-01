@@ -15,9 +15,12 @@ export interface ImportXlsxResult {
   createdCount: number;
   mergedCount: number;
   reviewCount: number;
+  shoppingCreatedCount?: number;
+  shoppingMergedCount?: number;
+  categoryBreakdown?: Record<string, number>;
   skippedCount: number;
   skippedRows: Array<{ row: number; sheet?: string; name: string; reason: string }>;
-  sheetSummaries?: Array<{ sheet: string; created: number; merged: number; skipped: number }>;
+  sheetSummaries?: Array<{ sheet: string; kind?: string; created: number; merged: number; skipped: number }>;
   importedPlaceIds: string[];
   detectedColumns: string[];
 }

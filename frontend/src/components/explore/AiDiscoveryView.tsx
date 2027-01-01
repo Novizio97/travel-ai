@@ -1,5 +1,6 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
 import {
+  ArrowLeft,
   ArrowUpRight,
   ExternalLink,
   Image as ImageIcon,
@@ -18,6 +19,7 @@ import { EmptyState, ErrorState, LoadingState } from './StateBlocks';
 interface AiDiscoveryViewProps {
   initialQuery?: string;
   collectionPlaces: ExplorePlace[];
+  onBackToExplore: () => void;
   onOpenPlace: (place: ExplorePlace) => void;
   onToggleSavePlace: (place: ExplorePlace) => void;
   onSaveCandidateToCollection: (place: ExplorePlace) => void;
@@ -42,6 +44,7 @@ interface DiscoveryResultPayload {
 export function AiDiscoveryView({
   initialQuery = '',
   collectionPlaces,
+  onBackToExplore,
   onOpenPlace,
   onToggleSavePlace,
   onSaveCandidateToCollection,
@@ -138,7 +141,18 @@ export function AiDiscoveryView({
 
   return (
     <div className="space-y-10 pb-16">
-      <header className="space-y-6 border-b border-[#B8E0FA]/90 pb-10 pt-2 dark:border-[#E9DED5]/[0.08]">
+      <div className="pt-1">
+        <button
+          type="button"
+          onClick={onBackToExplore}
+          className="inline-flex items-center gap-2 text-xs font-semibold text-[#17324D] transition-colors hover:text-[#2463A6] dark:text-[#E9DED5] dark:hover:text-[#C48650]"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          <span>Back to Explore</span>
+        </button>
+      </div>
+
+      <header className="space-y-6 border-b border-[#B8E0FA]/90 pb-10 dark:border-[#E9DED5]/[0.08]">
         <div className="max-w-2xl">
           <div className="flex items-center gap-2.5 text-xs font-medium text-[#2463A6] dark:text-[#C48650]">
             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
@@ -295,7 +309,7 @@ export function AiDiscoveryView({
           </div>
 
           {result.candidates.length > 0 ? (
-            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
               {result.candidates.map((cand) => (
                 <PlaceCard
                   key={cand.id}

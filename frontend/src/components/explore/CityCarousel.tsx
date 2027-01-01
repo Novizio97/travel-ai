@@ -39,6 +39,7 @@ export function CityCarousel({
       resetKey={resetKey}
       revealSlides
       showSideScroll
+      infinite
       renderItem={(city, { shouldIgnoreClick }) => (
         <CityCard
           city={city}

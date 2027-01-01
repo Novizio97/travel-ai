@@ -133,12 +133,11 @@ export function App() {
   const routeTransitionKey = useMemo(() => buildRouteTransitionKey(route), [route]);
 
   const activeNavTab: ExploreNavTab = useMemo(() => {
-    if (route.view === 'collection') return 'collection';
-    if (route.view === 'discovery') return 'discovery';
-    if (route.view === 'saved') return 'saved';
+    if (route.view === 'collection' || route.view === 'saved') return 'saved';
     if (route.view === 'trips') return 'trips';
     if (route.view === 'shopping') return 'shopping';
     if (route.view === 'knowledge') return 'knowledge';
+    // Explore + Discovery + City + Place keep Explore highlighted cleanly
     return 'explore';
   }, [route.view]);
 
@@ -159,12 +158,10 @@ export function App() {
   const handleNavigateTab = (tab: ExploreNavTab) => {
     if (tab === 'explore') {
       setRoute({ view: 'explore', countrySlug: null, category: null });
-    } else if (tab === 'collection') {
-      setRoute({ view: 'collection' });
+    } else if (tab === 'collection' || tab === 'saved') {
+      setRoute({ view: 'saved' });
     } else if (tab === 'discovery') {
       setRoute({ view: 'discovery', initialQuery: '' });
-    } else if (tab === 'saved') {
-      setRoute({ view: 'saved' });
     } else if (tab === 'trips') {
       setRoute({ view: 'trips' });
     } else if (tab === 'shopping') {
@@ -269,10 +266,9 @@ export function App() {
       const c = getCityBySlug(allCities, route.returnCitySlug);
       return c ? `Back to ${c.name}` : 'Back to City';
     }
-    if (route.returnTo === 'collection') return 'Back to My Collection';
-    if (route.returnTo === 'saved') return 'Back to Saved Places';
-    if (route.returnTo === 'discovery') return 'Back to AI Discovery';
-    if (route.returnTo === 'trips') return 'Back to Trips';
+    if (route.returnTo === 'collection' || route.returnTo === 'saved') return 'Back to Saved Places';
+    if (route.returnTo === 'discovery') return 'Back to Ask TRAVEL AI';
+    if (route.returnTo === 'trips') return 'Back to Plan Trip';
     return 'Back to Explore';
   }, [route]);
 
@@ -319,7 +315,7 @@ export function App() {
         onLogout={() => void handleLogout()}
       />
 
-      <main className="relative z-10 mx-auto max-w-[1360px] px-4 py-6 sm:px-6 lg:px-10">
+      <main className="relative z-10 mx-auto w-full px-4 py-6 sm:px-6 lg:px-10 xl:px-12 2xl:px-16">
         {toastMessage && (
           <div
             role="status"
@@ -366,7 +362,7 @@ export function App() {
               onLaunchAiDiscovery={(query) =>
                 setRoute({ view: 'discovery', initialQuery: query })
               }
-              onOpenCollection={() => setRoute({ view: 'collection' })}
+              onOpenCollection={() => setRoute({ view: 'saved' })}
             />
           )}
 
@@ -453,6 +449,9 @@ export function App() {
               key={route.initialQuery ?? ''}
               initialQuery={route.initialQuery}
               collectionPlaces={places}
+              onBackToExplore={() =>
+                setRoute({ view: 'explore', countrySlug: null, category: null })
+              }
               onOpenPlace={(place) => {
                 if (places.some((p) => p.id === place.id)) {
                   setRoute({ view: 'place', placeId: place.id, returnTo: 'discovery' });
@@ -543,8 +542,12 @@ export function App() {
         onClose={() => setImportModalState((prev) => ({ ...prev, open: false }))}
         onImported={async (summary) => {
           await loadWorkspaceData();
+          const shopPart =
+            (summary.shoppingCreatedCount ?? 0) > 0
+              ? `, ${summary.shoppingCreatedCount} barang belanja`
+              : '';
           setToastMessage(
-            `Import .xlsx selesai: ${summary.createdCount} baru, ${summary.mergedCount} digabung, ${summary.skippedCount} dilewati.`,
+            `Import .xlsx selesai: ${summary.createdCount} tempat baru, ${summary.mergedCount} digabung${shopPart}, ${summary.skippedCount} dilewati.`,
           );
         }}
       />
