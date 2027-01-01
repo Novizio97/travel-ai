@@ -3,6 +3,7 @@
 data/*.db
 data/*.db-wal
 data/*.db-shm
+data/media/
 tmp_media/*
 !tmp_media/.gitkeep
 backend/.venv/
