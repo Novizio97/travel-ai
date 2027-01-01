@@ -331,6 +331,17 @@ def list_review_items(conn: sqlite3.Connection, status_filter: str = "pending") 
             payload = json.loads(r["payload_json"] or "{}")
         except Exception:
             payload = {}
+        comparison = None
+        if r["item_type"] == "duplicate_place":
+            branches = conn.execute(
+                "SELECT id, name, address, city_name, country_name, maps_url FROM places WHERE id IN (?, ?)",
+                (r["target_place_id"], r["candidate_place_id"]),
+            ).fetchall()
+            by_id = {branch["id"]: dict(branch) for branch in branches}
+            comparison = {
+                "existing": by_id.get(r["target_place_id"]),
+                "candidate": by_id.get(r["candidate_place_id"]),
+            }
         out.append(
             {
                 "id": r["id"],
@@ -342,6 +353,7 @@ def list_review_items(conn: sqlite3.Connection, status_filter: str = "pending") 
                 "title": r["title"],
                 "summary": r["summary"],
                 "payload": payload,
+                "branchComparison": comparison,
                 "resolutionNote": r["resolution_note"],
                 "resolvedBy": r["resolved_by"],
                 "resolvedAt": r["resolved_at"],

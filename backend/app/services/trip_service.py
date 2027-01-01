@@ -371,11 +371,11 @@ async def generate_day_itinerary(
     if not day:
         raise LookupError(f"Hari ke-{day_number} tidak ditemukan pada trip ini.")
 
-    # Keep locked items intact
-    locked_rows = conn.execute(
-        "SELECT * FROM itinerary_items WHERE trip_day_id = ? AND locked = 1 ORDER BY sort_order ASC",
+    day_items = conn.execute(
+        "SELECT * FROM itinerary_items WHERE trip_day_id = ? ORDER BY sort_order, id",
         (day["id"],),
     ).fetchall()
+    locked_rows = [row for row in day_items if row["locked"]]
     locked_place_ids = {r["place_id"] for r in locked_rows}
 
     # Places already used in OTHER days of this trip
@@ -454,12 +454,6 @@ async def generate_day_itinerary(
 
     ordered_new = _order_by_proximity(hotel_origin, chosen_rows)
 
-    # Remove ONLY unlocked items on this day
-    conn.execute(
-        "DELETE FROM itinerary_items WHERE trip_day_id = ? AND locked = 0",
-        (day["id"],),
-    )
-
     # Compute sequential schedule starting after any existing locked items or 10:00 (realistic shop/dining opening)
     current_min = 10 * 60
     if locked_rows:
@@ -476,6 +470,7 @@ async def generate_day_itinerary(
             prev_loc = dict(last_locked_place)
 
     notes_map = ai_notes_by_id or {}
+    new_items = []
     for row in ordered_new:
         duration = 90 if (row["category"] or "") in ("Restaurants", "Cafes") else 120
         start_str = _format_minutes(current_min)
@@ -487,13 +482,7 @@ async def generate_day_itinerary(
             if row["opening_hours"]
             else "Jam buka belum terverifikasi — cek sebelum berangkat."
         )
-        conn.execute(
-            """
-            INSERT INTO itinerary_items (
-                id, trip_day_id, place_id, sort_order, start_time, end_time,
-                duration_minutes, locked, notes, route_url, travel_time_note, hours_note
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
-            """,
+        new_items.append(
             (
                 new_id("iti"),
                 day["id"],
@@ -511,6 +500,33 @@ async def generate_day_itinerary(
         sort_order += 1
         current_min += duration + 30
         prev_loc = dest_dict
+
+    # No network calls inside the write transaction. Reject a stale plan rather
+    # than overwriting edits made while route estimates were in flight.
+    if not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
+    current_trip = conn.execute("SELECT * FROM trips WHERE id = ?", (trip_id,)).fetchone()
+    current_day = conn.execute("SELECT * FROM trip_days WHERE id = ?", (day["id"],)).fetchone()
+    current_items = conn.execute(
+        "SELECT * FROM itinerary_items WHERE trip_day_id = ? ORDER BY sort_order, id",
+        (day["id"],),
+    ).fetchall()
+    if current_trip != trip or current_day != day or current_items != day_items:
+        raise ValueError("Itinerary changed while routes were being calculated. Please regenerate it.")
+
+    conn.execute(
+        "DELETE FROM itinerary_items WHERE trip_day_id = ? AND locked = 0",
+        (day["id"],),
+    )
+    conn.executemany(
+        """
+        INSERT INTO itinerary_items (
+            id, trip_day_id, place_id, sort_order, start_time, end_time,
+            duration_minutes, locked, notes, route_url, travel_time_note, hours_note
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
+        """,
+        new_items,
+    )
 
     insufficient = (len(locked_rows) + len(ordered_new)) < target_stops
     shortage_message = None
@@ -619,14 +635,22 @@ async def add_or_update_itinerary_item(
         if not place_row:
             raise ValueError("placeId wajib merujuk pada tempat valid di database SQLite.")
 
-        max_sort = conn.execute(
-            "SELECT COALESCE(MAX(sort_order), 0) AS m FROM itinerary_items WHERE trip_day_id = ?",
-            (day["id"],),
-        ).fetchone()["m"]
         start_time = payload.get("startTime") or "10:00"
         duration = int(payload.get("durationMinutes") or 90)
         end_time = payload.get("endTime") or _format_minutes(_parse_hhmm(start_time) + duration)
         route_info = await estimate_segment_route(None, dict(place_row), settings)
+        if not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")
+        if payload.get("preventTripDuplicate") and conn.execute(
+            """SELECT 1 FROM itinerary_items i JOIN trip_days d ON d.id = i.trip_day_id
+               WHERE d.trip_id = ? AND i.place_id = ?""",
+            (trip_id, place_id),
+        ).fetchone():
+            raise ValueError("Tempat ini sudah dijadwalkan di trip tersebut.")
+        max_sort = conn.execute(
+            "SELECT COALESCE(MAX(sort_order), 0) AS m FROM itinerary_items WHERE trip_day_id = ?",
+            (day["id"],),
+        ).fetchone()["m"]
         hours_note = (
             f"Jam buka tercatat: {place_row['opening_hours']}"
             if place_row["opening_hours"]

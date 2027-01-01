@@ -19,6 +19,7 @@ from app.services.image_finder import (
 from app.services.places_service import get_place
 from app.services.url_safety import validate_public_url
 from app.services.web_research import (
+    request_public_url,
     fetch_public_url_metadata,
     geocode_place_nominatim,
     search_web_free,
@@ -331,11 +332,9 @@ async def resolve_maps_url_coordinates(
     try:
         async with httpx.AsyncClient(
             timeout=10.0,
-            follow_redirects=True,
-            max_redirects=6,
             headers={"User-Agent": settings.web_user_agent},
         ) as client:
-            resp = await client.get(maps_url)
+            resp = await request_public_url(client, "GET", maps_url)
             final_url = str(resp.url)
             coords = _extract(final_url)
             if coords:

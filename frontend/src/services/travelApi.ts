@@ -258,7 +258,7 @@ export const travelApi = {
   addItineraryItem: async (
     tripId: string,
     dayNumber: number,
-    payload: { placeId: string; startTime?: string; durationMinutes?: number; notes?: string },
+    payload: { placeId: string; startTime?: string; durationMinutes?: number; notes?: string; preventTripDuplicate?: boolean },
   ): Promise<TripRecord> => {
     const res = await apiFetch<{ trip: TripRecord }>(
       `/api/trips/${encodeURIComponent(tripId)}/days/${dayNumber}/items`,

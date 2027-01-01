@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import httpx
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
@@ -26,6 +27,7 @@ from app.db.database import get_conn, run_migrations
 from app.main import create_app
 from app.services.trip_service import generate_day_itinerary
 from app.services.url_safety import canonicalize_url, validate_public_url
+from app.services import web_research
 from app.telegram.bot_service import TelegramBotService
 from scripts.backup_db import create_sqlite_backup
 from scripts.restore_db import verify_and_restore
@@ -60,6 +62,74 @@ def test_env(tmp_path: Path):
 
 def _login(client: TestClient, pin: str = "9876", actor: str = "SyntheticTester"):
     return client.post("/api/auth/login", json={"pin": pin, "actorLabel": actor})
+
+
+def test_public_request_checks_each_redirect_before_sending(monkeypatch):
+    events = []
+
+    def validate(url):
+        events.append(("validate", url))
+        return (not url.endswith("/rejected"), url, "Rejected by test policy")
+
+    def respond(request):
+        events.append(("send", str(request.url)))
+        return httpx.Response(302, headers={"location": "/rejected"})
+
+    monkeypatch.setattr(web_research, "validate_public_url", validate)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            with pytest.raises(httpx.InvalidURL, match="Rejected by test policy"):
+                await web_research.request_public_url(client, "GET", "https://example.com/start")
+
+    asyncio.run(run())
+    assert events == [
+        ("validate", "https://example.com/start"),
+        ("send", "https://example.com/start"),
+        ("validate", "https://example.com/rejected"),
+    ]
+
+
+def test_mcp_saves_place_and_skips_duplicate_without_mutating_it(test_env):
+    _, settings, db_path, _ = test_env
+    app = create_app(settings.model_copy(update={"mcp_access_token": "test-mcp-token"}), start_workers=False)
+    headers = {"Accept": "application/json, text/event-stream", "Authorization": "Bearer test-mcp-token"}
+    place = {
+        "name": "Synthetic MCP Cafe", "city": "Osaka", "country": "Japan", "address": "Original",
+        "latitude": 34.7, "longitude": 135.5, "opening_hours": "Mon–Fri 09:00–17:00",
+        "price_range": "JPY 1,000–2,000", "reservation_required": "no", "food_type": "Coffee",
+        "maps_url": "https://example.org/map", "source_urls": ["https://example.org/cafe"],
+    }
+    request = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": "save_place", "arguments": {"place": place}},
+    }
+    with TestClient(app, base_url="http://127.0.0.1:8787") as client:
+        assert client.post("/mcp/", json=request).status_code == 401
+        listing = client.post("/mcp/", headers=headers, json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+        tool = listing.json()["result"]["tools"][0]
+        assert tool["name"] == "save_place"
+        assert "Research missing essential details" in tool["description"]
+        save_result = client.post("/mcp/", headers=headers, json=request).json()["result"]
+        assert not save_result.get("isError"), save_result
+        saved = save_result["structuredContent"]
+        assert saved["status"] == "saved"
+        place["opening_hours"] = "Should not overwrite"
+        duplicate = client.post("/mcp/", headers=headers, json=request).json()["result"]["structuredContent"]
+        assert duplicate == {"status": "skipped_duplicate", "placeId": saved["placeId"]}
+        with get_conn(db_path) as conn:
+            rows = conn.execute(
+                """SELECT address, lat, lng, opening_hours, price_range, reservation_required, food_type, maps_url
+                   FROM places WHERE name = ?""",
+                (place["name"],),
+            ).fetchall()
+            assert [tuple(row) for row in rows] == [(
+                "Original", 34.7, 135.5, "Mon–Fri 09:00–17:00", place["price_range"], "no", "Coffee", place["maps_url"],
+            )]
+            source = conn.execute("SELECT canonical_url FROM place_sources WHERE place_id = ?", (saved["placeId"],)).fetchone()
+            assert source["canonical_url"] == place["source_urls"][0]
 
 
 def test_migrations_idempotent_and_tables_exist(test_env):
@@ -263,6 +333,28 @@ def test_knowledge_versions_and_approval(test_env):
     assert len(updated["versions"]) == 2
 
 
+def test_duplicate_review_can_keep_two_branches_with_the_same_name(test_env):
+    client, _, _, _ = test_env
+    assert _login(client).status_code == 200
+    identity = {"name": "Synthetic Branch Cafe", "cityName": "Osaka", "countryName": "Japan"}
+    branches = []
+    for number in (1, 2):
+        response = client.post("/api/places", json={
+            **identity, "address": f"{number} Example Street", "mapsUrl": f"https://example.org/map/{number}",
+        })
+        assert response.status_code == 201
+        branches.append(response.json())
+    review_id = branches[1]["reviewItemId"]
+    reviews = client.get("/api/reviews?status=pending").json()["reviews"]
+    comparison = next(review for review in reviews if review["id"] == review_id)["branchComparison"]
+    assert comparison["existing"]["address"] == "1 Example Street"
+    assert comparison["candidate"]["maps_url"] == "https://example.org/map/2"
+    assert client.post(f"/api/reviews/{review_id}/resolve", json={"action": "reject"}).status_code == 200
+    for branch in branches:
+        saved = client.get(f"/api/places/{branch['place']['id']}").json()["place"]
+        assert saved["name"] == identity["name"]
+
+
 def test_itinerary_grounding_lock_preservation_shopping_and_excel_export(test_env):
     client, settings, db_path, _ = test_env
     assert _login(client).status_code == 200
@@ -319,6 +411,12 @@ def test_itinerary_grounding_lock_preservation_shopping_and_excel_export(test_en
     day1_items = gen_res["trip"]["days"][0]["items"]
     assert all(it["placeId"] != "hallucinated-place-999" for it in day1_items)
     assert any(it["placeId"] == p_a["id"] for it in day1_items)
+    repeat = client.post(
+        f"/api/trips/{trip['id']}/days/2/items",
+        json={"placeId": p_a["id"], "preventTripDuplicate": True},
+    )
+    assert repeat.status_code == 400
+    assert not client.get(f"/api/trips/{trip['id']}").json()["trip"]["days"][1]["items"]
     # Insufficient places (requested 4, fewer in Tokyo) -> honest shortage message
     assert gen_res["insufficientPlaces"] is True
     assert gen_res["shortageMessage"] is not None

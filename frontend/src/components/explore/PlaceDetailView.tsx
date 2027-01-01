@@ -23,6 +23,7 @@ import {
 import { travelApi } from '../../services/travelApi';
 import type { ExplorePlace } from '../../types/explore';
 import { ScrollReveal } from './ScrollReveal';
+import { AddPlaceToTrip } from './AddPlaceToTrip';
 
 interface PlaceDetailViewProps {
   place: ExplorePlace;
@@ -43,12 +44,26 @@ function MetadataRow({
   label,
   value,
   unavailableText,
+  evidence,
+  evidenceValue = value,
 }: {
   icon: React.ReactNode;
   label: string;
   value: string | null | undefined;
   unavailableText: string;
+  evidence?: NonNullable<ExplorePlace['provenance']>;
+  evidenceValue?: string | null;
 }) {
+  const source = evidence?.find((entry) =>
+    entry.valueSnapshot?.trim() === evidenceValue?.trim().slice(0, 500),
+  );
+  const latestBySource = new Map<string, NonNullable<ExplorePlace['provenance']>[number]>();
+  for (const entry of evidence ?? []) {
+    if (entry.sourceUrl && !latestBySource.has(entry.sourceUrl)) latestBySource.set(entry.sourceUrl, entry);
+  }
+  const conflicting = source?.sourceUrl && [...latestBySource.values()].some((entry) =>
+    entry.sourceUrl !== source.sourceUrl && entry.valueSnapshot && entry.valueSnapshot.trim() !== source.valueSnapshot?.trim(),
+  );
   return (
     <div className="flex items-start gap-3.5 py-4">
       <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#B8E0FA] bg-[#E5F4FF] text-[#2463A6] dark:border-[#682A30]/45 dark:bg-[#261419] dark:text-[#C48650]">
@@ -63,6 +78,17 @@ function MetadataRow({
         ) : (
           <p className="mt-1 text-sm italic text-[#58738D] dark:text-[#8A7B73]">
             {unavailableText}
+          </p>
+        )}
+        {value && evidence && (
+          <p className="mt-1 text-xs text-[#58738D] dark:text-[#A6978E]">
+            {source ? <>
+              {source.sourceUrl && /^https?:\/\//i.test(source.sourceUrl)
+                ? <a className="underline" href={source.sourceUrl} target="_blank" rel="noreferrer">Sumber</a>
+                : <span>{source.sourceType === 'manual' ? 'Input manual' : 'Tautan sumber tidak tercatat'}</span>}
+              {' · '}{source.checkedAt.slice(0, 10)}{!source.verified && ' · Belum terverifikasi'}
+            </> : 'Sumber nilai ini belum tercatat.'}
+            {conflicting && <span className="block font-semibold text-amber-700 dark:text-amber-300">Sumber lain mencatat nilai berbeda.</span>}
           </p>
         )}
       </div>
@@ -502,6 +528,7 @@ export function PlaceDetailView({
               </button>
             )}
           </div>
+          {place.inCollection && <AddPlaceToTrip key={place.id} placeId={place.id} onToast={onToast} />}
         </aside>
       </div>
 
@@ -563,28 +590,39 @@ export function PlaceDetailView({
                   icon={detailMeta.typeIcon}
                   label={detailMeta.typeLabel}
                   value={
-                    [place.category, place.foodType, reservationLabel]
+                    [place.category, place.foodType]
                       .filter(Boolean)
                       .join(' · ') || null
                   }
                   unavailableText={detailMeta.typeUnavailable}
                 />
                 <MetadataRow
+                  icon={<Ticket className="h-4 w-4" aria-hidden="true" />}
+                  label="Reservasi"
+                  value={reservationLabel}
+                  evidenceValue={place.reservationRequired}
+                  evidence={(place.provenance ?? []).filter((entry) => entry.fieldName === 'reservation_required')}
+                  unavailableText="Persyaratan reservasi belum tercatat."
+                />
+                <MetadataRow
                   icon={<MapPin className="h-4 w-4" aria-hidden="true" />}
                   label="Alamat & lokasi"
                   value={place.address}
+                  evidence={(place.provenance ?? []).filter((entry) => entry.fieldName === 'address')}
                   unavailableText="Alamat lengkap belum tercatat."
                 />
                 <MetadataRow
                   icon={<Clock className="h-4 w-4" aria-hidden="true" />}
                   label={detailMeta.hoursLabel}
                   value={place.openingHours}
+                  evidence={(place.provenance ?? []).filter((entry) => entry.fieldName === 'opening_hours')}
                   unavailableText={detailMeta.hoursUnavailable}
                 />
                 <MetadataRow
                   icon={<Receipt className="h-4 w-4" aria-hidden="true" />}
                   label={detailMeta.priceLabel}
                   value={place.priceRange ?? place.menuPriceInfo}
+                  evidence={(place.provenance ?? []).filter((entry) => entry.fieldName === 'price_range')}
                   unavailableText={detailMeta.priceUnavailable}
                 />
               </div>

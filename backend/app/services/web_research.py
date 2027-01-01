@@ -20,6 +20,21 @@ from app.services.url_safety import (
 _LAST_NOMINATIM_TS = 0.0
 
 
+async def request_public_url(
+    client: httpx.AsyncClient, method: str, url: str, *, max_redirects: int = 6, **kwargs: Any
+) -> httpx.Response:
+    request = client.build_request(method, url, **kwargs)
+    for _ in range(max_redirects + 1):
+        ok, _, error = validate_public_url(str(request.url))
+        if not ok:
+            raise httpx.InvalidURL(error or "URL is not public")
+        response = await client.send(request, follow_redirects=False)
+        if response.next_request is None:
+            return response
+        request = response.next_request
+    raise httpx.TooManyRedirects("Too many public URL redirects", request=request)
+
+
 async def fetch_public_url_metadata(url: str, settings: Settings) -> dict[str, Any]:
     """
     Fetch public HTML metadata ONLY.
@@ -51,10 +66,8 @@ async def fetch_public_url_metadata(url: str, settings: Settings) -> dict[str, A
     }
 
     try:
-        async with httpx.AsyncClient(
-            timeout=15.0, follow_redirects=True, max_redirects=6
-        ) as client:
-            resp = await client.get(url, headers=headers)
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await request_public_url(client, "GET", url, headers=headers)
             final_url = str(resp.url)
             ok_final, canon_final, err_final = validate_public_url(final_url)
             if not ok_final:
@@ -75,7 +88,9 @@ async def fetch_public_url_metadata(url: str, settings: Settings) -> dict[str, A
             if "tiktok.com" in final_url.lower():
                 oembed_url = final_url.split("?")[0]
                 try:
-                    oe = await client.get(
+                    oe = await request_public_url(
+                        client,
+                        "GET",
                         "https://www.tiktok.com/oembed",
                         params={"url": oembed_url},
                         headers={"User-Agent": settings.web_user_agent},
@@ -269,10 +284,12 @@ async def search_web_free(
     results: list[dict[str, Any]] = []
     provider = "wikipedia_search"
 
-    async with httpx.AsyncClient(timeout=12.0, follow_redirects=True) as client:
+    async with httpx.AsyncClient(timeout=12.0) as client:
         # 1. Try DuckDuckGo HTML first (works where not ISP-blocked)
         try:
-            resp = await client.post(
+            resp = await request_public_url(
+                client,
+                "POST",
                 "https://html.duckduckgo.com/html/",
                 data={"q": clean_query},
                 headers=headers,
@@ -304,7 +321,9 @@ async def search_web_free(
         # 2. Reliable free public fallback: Wikipedia Search API (with compliant User-Agent)
         if not results:
             try:
-                w_resp = await client.get(
+                w_resp = await request_public_url(
+                    client,
+                    "GET",
                     "https://en.wikipedia.org/w/api.php",
                     params={
                         "action": "query",

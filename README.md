@@ -33,3 +33,23 @@ cd ../frontend && npm install && npm run build
 # 4. Jalankan server single-origin (menyajikan API + frontend/dist)
 cd ../backend && .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8787
 ```
+# Save places over MCP
+
+Set `MCP_ACCESS_TOKEN` to a dedicated random token in your local configuration and restart Travel AI.
+The Streamable HTTP endpoint is `http://127.0.0.1:8787/mcp/` and requires
+`Authorization: Bearer <token>`. It is disabled when the token is unset.
+
+The `save_place` tool takes a `place` object with `name`, `city`, and `country`.
+Before calling it, ChatGPT should resolve the exact venue or branch and look up essential
+details in public sources: address, opening hours, price range and currency, reservation
+requirements, map link, coordinates, category, short description, and cuisine where relevant.
+It should include supporting URLs and omit unverified values. If browsing is unavailable,
+it should only send user-provided details. The MCP server saves the supplied details; it
+does not browse or run AI itself.
+Exact duplicates are skipped without changes; possible matches are returned without inserting.
+New places go into Saved Places. No Ollama or Whisper is used.
+
+For ChatGPT, put an HTTPS MCP gateway in front of the endpoint that authorizes ChatGPT
+with OAuth and forwards requests with the server-side bearer token. Then add the gateway
+URL as a custom MCP app in ChatGPT. The local URL and static bearer token alone are not
+a ChatGPT connection. Keep the backend private; do not expose an unauthenticated write route.

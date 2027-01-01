@@ -14,6 +14,7 @@ from app.config import Settings
 from app.db.database import log_audit, new_id, utc_now_iso
 from app.services.places_service import get_place
 from app.services.url_safety import validate_public_url
+from app.services.web_research import request_public_url
 from app.services.web_research import search_web_free
 
 # Reject icons, trackers, AND social video thumbnails (which have white play buttons / influencers instead of the shop/hotel)
@@ -75,8 +76,8 @@ async def _extract_clean_og_image(url: str, settings: Settings) -> tuple[str | N
         "Accept-Language": "en-US,en;q=0.9,ja;q=0.7",
     }
     try:
-        async with httpx.AsyncClient(timeout=12.0, follow_redirects=True, max_redirects=5) as client:
-            resp = await client.get(url, headers=headers)
+        async with httpx.AsyncClient(timeout=12.0) as client:
+            resp = await request_public_url(client, "GET", url, headers=headers, max_redirects=5)
             if resp.status_code >= 400:
                 return None, ""
             soup = BeautifulSoup(resp.text[:250_000], "html.parser")

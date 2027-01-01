@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     pin_lockout_seconds: int = 300
 
     internal_bot_secret: str = ""
+    mcp_access_token: str = ""
 
     ollama_base_url: str = "http://127.0.0.1:11434"
     model_extraction: str = "qwen3.5:4b"

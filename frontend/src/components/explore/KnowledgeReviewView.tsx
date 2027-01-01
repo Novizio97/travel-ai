@@ -104,6 +104,23 @@ export function KnowledgeReviewView({ onToast, onPlacesChanged }: KnowledgeRevie
                   </span>
                   <h3 className="mt-0.5 text-sm font-semibold">{rev.title}</h3>
                   <p className="mt-1 text-xs text-[#4B6B8A] dark:text-[#B4A49B]">{rev.summary}</p>
+                  {rev.branchComparison && (
+                    <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                      {Object.entries(rev.branchComparison).map(([side, branch]) => (
+                        <div key={side} className="rounded-lg border border-[#B8E0FA] p-2 text-sm dark:border-white/15">
+                          <p className="text-xs font-semibold">{side === 'existing' ? 'Tempat tersimpan' : 'Kandidat baru'}</p>
+                          {branch ? <>
+                            <p className="font-semibold">{branch.name}</p>
+                            <p>{branch.address || 'Alamat belum tercatat'}</p>
+                            <p>{branch.city_name}, {branch.country_name}</p>
+                            {branch.maps_url && /^https?:\/\//i.test(branch.maps_url)
+                              ? <a href={branch.maps_url} target="_blank" rel="noreferrer" className="underline">Buka listing peta</a>
+                              : <p className="text-xs">Listing peta belum tercatat</p>}
+                          </> : <p>Tempat tidak tersedia</p>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {rev.itemType === 'duplicate_place' ? (

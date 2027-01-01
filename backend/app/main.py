@@ -128,6 +128,11 @@ class ReviewResolveRequest(BaseModel):
 
 def create_app(custom_settings: Settings | None = None, *, start_workers: bool = True) -> FastAPI:
     settings = custom_settings or get_settings()
+    place_mcp = None
+    if settings.mcp_access_token:
+        from app.place_mcp import create_place_mcp
+
+        place_mcp = create_place_mcp(settings)
     router = LocalAIRouter(settings)
     worker = SerialJobWorker(settings, router)
     telegram_bot = TelegramBotService(settings, router)
@@ -147,13 +152,19 @@ def create_app(custom_settings: Settings | None = None, *, start_workers: bool =
             worker.start()
             telegram_bot.start()
         try:
-            yield
+            if place_mcp is None:
+                yield
+            else:
+                async with place_mcp[0].session_manager.run():
+                    yield
         finally:
             if start_workers:
                 await telegram_bot.stop()
                 await worker.stop()
 
     app = FastAPI(title="Travel AI Local API", version="1.0.0", lifespan=lifespan)
+    if place_mcp is not None:
+        app.mount("/mcp", place_mcp[1])
     app.state.settings = settings
     app.state.ai_router = router
     app.state.worker = worker

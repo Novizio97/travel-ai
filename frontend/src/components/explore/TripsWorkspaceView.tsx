@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { TodayItinerary } from './TodayItinerary';
 import {
   AlertTriangle,
   Calendar,
@@ -1181,6 +1182,8 @@ export function TripsWorkspaceView({
           <span>Buat Plan Trip Baru</span>
         </button>
       </header>
+
+      {!loading && <TodayItinerary trips={trips} />}
 
       {shortageBanner && (
         <div className="flex flex-col gap-3 rounded-2xl border border-amber-400/60 bg-amber-50/95 p-4 text-xs text-amber-950 dark:border-amber-500/35 dark:bg-amber-950/40 dark:text-amber-200 sm:flex-row sm:items-center sm:justify-between">

@@ -289,26 +289,33 @@ def find_duplicate_candidates(
     country_name: str,
     source_urls: list[str] | None = None,
     embedding: list[float] | None = None,
+    address: str | None = None,
 ) -> dict[str, Any]:
     """
     Deterministic dedupe check:
-    - Strong auto-merge match: exact canonical URL match OR exact normalized name + same city_slug.
+    - Strong auto-merge match: exact canonical URL OR normalized name, city and country,
+      unless both records have different addresses.
     - Review candidate (never auto-merged silently): partial name token overlap in same city/country
       OR embedding cosine similarity >= 0.84.
     """
+    address_key = normalize_name_key(address or "")
     canon_urls = {canonicalize_url(u) for u in (source_urls or []) if u and u.strip()}
     if canon_urls:
         placeholders = ",".join("?" for _ in canon_urls)
-        url_match = conn.execute(
+        url_matches = conn.execute(
             f"""
-            SELECT p.id, p.name, p.city_name, p.country_name
+            SELECT DISTINCT p.id, p.name, p.city_name, p.country_name, p.address
             FROM place_sources s
             JOIN places p ON p.id = s.place_id
             WHERE s.canonical_url IN ({placeholders})
-            LIMIT 1
+            ORDER BY p.id
             """,
             list(canon_urls),
-        ).fetchone()
+        ).fetchall()
+        url_match = next((
+            row for row in url_matches
+            if not (address_key and row["address"] and normalize_name_key(row["address"]) != address_key)
+        ), None)
         if url_match:
             return {
                 "matchType": "strong_url",
@@ -322,7 +329,7 @@ def find_duplicate_candidates(
     country_slug, _ = normalize_country(country_name)
 
     rows = conn.execute(
-        "SELECT id, name, city_slug, city_name, country_slug, country_name, embedding_json FROM places"
+        "SELECT id, name, city_slug, city_name, country_slug, country_name, address, embedding_json FROM places"
     ).fetchall()
 
     review_candidates: list[dict[str, Any]] = []
@@ -330,7 +337,12 @@ def find_duplicate_candidates(
 
     for row in rows:
         existing_norm = normalize_name_key(row["name"])
-        if norm_name and existing_norm == norm_name and row["city_slug"] == city_slug:
+        same_local_name = (
+            norm_name and existing_norm == norm_name and row["city_slug"] == city_slug
+            and row["country_slug"] == country_slug
+        )
+        different_address = address_key and row["address"] and normalize_name_key(row["address"]) != address_key
+        if same_local_name and not different_address:
             return {
                 "matchType": "strong_name_city",
                 "matchedPlaceId": row["id"],
@@ -340,6 +352,9 @@ def find_duplicate_candidates(
 
         score = 0.0
         reasons: list[str] = []
+        if same_local_name and different_address:
+            score = 1.0
+            reasons.append("nama sama, alamat berbeda (kemungkinan cabang lain)")
         if norm_name and existing_norm and row["country_slug"] == country_slug:
             existing_tokens = set(existing_norm.split())
             if name_tokens and existing_tokens:
@@ -465,6 +480,7 @@ def create_or_merge_place(
         country_name=country_name,
         source_urls=source_urls,
         embedding=embedding,
+        address=payload.get("address"),
     )
 
     if allow_strong_merge and dedupe["matchType"] in ("strong_url", "strong_name_city"):
@@ -616,6 +632,7 @@ def create_or_merge_place(
         "address": payload.get("address"),
         "opening_hours": payload.get("openingHours"),
         "price_range": payload.get("priceRange") or payload.get("menuPriceInfo"),
+        "reservation_required": reservation_req if reservation_req != "unknown" else None,
         "description": payload.get("description"),
     }
     primary_source_url = source_urls[0] if source_urls else None

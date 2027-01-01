@@ -243,6 +243,15 @@ export interface KnowledgeItem {
   versions: KnowledgeVersion[];
 }
 
+interface ReviewBranch {
+  id: string;
+  name: string;
+  address: string | null;
+  city_name: string;
+  country_name: string;
+  maps_url: string | null;
+}
+
 export interface ReviewItem {
   id: string;
   itemType: string;
@@ -253,6 +262,7 @@ export interface ReviewItem {
   title: string;
   summary: string;
   payload: Record<string, unknown>;
+  branchComparison?: { existing: ReviewBranch | null; candidate: ReviewBranch | null } | null;
   createdAt: string;
 }
 
