@@ -66,7 +66,6 @@ DEFAULT_CITY_IMAGES = {
     "yogyakarta": "/src/assets/images/city_jogja.jpg",
     "jogja": "/src/assets/images/city_jogja.jpg",
     "bandung": "/src/assets/images/city_bandung.jpg",
-    "jakarta": "/src/assets/images/city_jakarta.jpg",
     "kawasaki": "/src/assets/images/nico_hero_asia_twilight_1798683936653.jpg",
 }
 FALLBACK_COVER_IMAGE = "/src/assets/images/nico_hero_asia_twilight_1798683936653.jpg"

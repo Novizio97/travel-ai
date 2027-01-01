@@ -96,20 +96,26 @@ async def fetch_public_url_metadata(url: str, settings: Settings) -> dict[str, A
                 if m_author:
                     author = f"@{m_author.group(1)}"
 
-            # Detect login/captcha wall or empty TikTok shell honestly without trying to bypass
+            # Detect login/captcha wall or empty shell honestly without trying to bypass.
+            # Note: Public Instagram/TikTok pages include "log in" footer copy in HTML even when
+            # og:title / og:description already contain the full public caption.
             lower_html = html.lower()
+            has_public_caption = bool((title and len(title) > 12) or (description and len(description) > 20))
             blocked_wall = (
-                any(
-                    marker in lower_html
-                    for marker in (
-                        "captcha",
-                        "verify you are human",
-                        "log in to instagram",
-                        "login • instagram",
-                        "sign in to continue",
+                not has_public_caption
+                and (
+                    any(
+                        marker in lower_html
+                        for marker in (
+                            "captcha",
+                            "verify you are human",
+                            "log in to instagram",
+                            "login • instagram",
+                            "sign in to continue",
+                        )
                     )
+                    or restricted
                 )
-                or (restricted and not title and not description)
             )
 
             snippet_parts = [p for p in [title, description] if p]

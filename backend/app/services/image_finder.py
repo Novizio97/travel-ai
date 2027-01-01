@@ -190,11 +190,16 @@ async def find_public_image_for_place(
         p for p in [place.get("name"), place.get("cityName"), cat_hint] if p
     )
 
-    # 2. Free web search targeting real store/hotel/restaurant listings (skipping social video hosts!)
+    # 2. Free web search targeting real store/hotel/restaurant listings (skipping social video hosts & Wikipedia)
     if settings.web_search_enabled:
         web_res = await search_web_free(query, settings, limit=6)
-        # Prefer known restaurant/hotel/travel directories first
-        results = web_res.get("results") or []
+        # Prefer known restaurant/hotel/travel directories first; skip wikipedia documentary thumbnails
+        results = [
+            r
+            for r in (web_res.get("results") or [])
+            if "wikipedia.org" not in (r.get("url") or "").lower()
+            and "wikimedia.org" not in (r.get("url") or "").lower()
+        ]
         preferred_domains = ("tabelog", "tripadvisor", "booking.com", "agoda", "airbnb", "expedia", "hotels.com", "timeout", "japan-guide", "livejapan")
         results.sort(
             key=lambda r: 0 if any(d in (r.get("url") or "").lower() for d in preferred_domains) else 1
@@ -207,17 +212,10 @@ async def find_public_image_for_place(
             if img_url:
                 return {"found": True, "imageUrl": img_url, "sourceNote": note}
 
-    # 3. Wikimedia Commons / Wikipedia fallback
-    wiki_img, wiki_note = await _search_wikimedia_commons_image(
-        f"{place.get('name', '')} {place.get('cityName', '')}", settings
-    )
-    if wiki_img:
-        return {"found": True, "imageUrl": wiki_img, "sourceNote": wiki_note}
-
     return {
         "found": False,
         "imageUrl": None,
-        "sourceNote": "Foto publik bersih untuk toko/hotel ini belum ditemukan. Gunakan 'Ganti / Upload Foto' untuk memasang foto Anda sendiri.",
+        "sourceNote": "Foto estetik resmi untuk toko/hotel ini belum ditemukan (sumber Wikipedia dinonaktifkan). Gunakan 'Ganti / Upload Foto' untuk memasang foto Anda sendiri.",
     }
 
 

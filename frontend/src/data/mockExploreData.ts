@@ -32,7 +32,6 @@ export const EXPLORE_IMAGES = {
   bali: new URL('../assets/images/city_bali.jpg', import.meta.url).href,
   jogja: new URL('../assets/images/city_jogja.jpg', import.meta.url).href,
   bandung: new URL('../assets/images/city_bandung.jpg', import.meta.url).href,
-  jakarta: new URL('../assets/images/city_jakarta.jpg', import.meta.url).href,
   kyotoAlley: new URL('../assets/images/travel_login_editorial_1798638418877.jpg', import.meta.url)
     .href,
 } as const;
@@ -94,7 +93,7 @@ export const MOCK_COUNTRIES: CountryItem[] = [
     regionLabel: 'Southeast Asia',
     shortDescription: 'Island sunsets, cultural temples, highland coffee retreats, and vibrant culinary cities.',
     coverImage: EXPLORE_IMAGES.bali,
-    featuredCitySlugs: ['bali', 'yogyakarta', 'bandung', 'jakarta'],
+    featuredCitySlugs: ['bali', 'yogyakarta', 'bandung'],
   },
   {
     slug: 'malaysia',
@@ -246,16 +245,6 @@ export const MOCK_CITIES: CityItem[] = [
     shortIntro:
       'Cool highland city famed for Gedung Sate heritage, Braga cafe strips, creative fashion outlets, and Sundanese dining.',
     coverImage: EXPLORE_IMAGES.bandung,
-    isPopularExample: true,
-  },
-  {
-    slug: 'jakarta',
-    name: 'Jakarta',
-    countrySlug: 'indonesia',
-    countryName: 'Indonesia',
-    shortIntro:
-      'Dynamic metropolis blending Bundaran HI skylines, Senopati & Kemang dining scenes, and historic Kota Tua quarters.',
-    coverImage: EXPLORE_IMAGES.jakarta,
     isPopularExample: true,
   },
   {

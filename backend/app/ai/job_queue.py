@@ -515,7 +515,7 @@ class SerialJobWorker:
             task_type="extraction",
             system_prompt=system_prompt,
             user_prompt=combined or "Input kosong",
-            num_predict=700,
+            num_predict=420,
         )
         data = ai_res.get("data") or {}
         places = data.get("places") or []
