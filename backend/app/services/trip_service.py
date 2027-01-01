@@ -1,14 +1,42 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from datetime import date, timedelta
 from typing import Any
 
+from app.ai.ollama_router import LocalAIRouter
 from app.config import Settings
 from app.db.database import log_audit, new_id, utc_now_iso
 from app.services.places_service import get_place, normalize_country, slugify
-from app.services.web_research import estimate_segment_route, haversine_km
+from app.services.web_research import estimate_segment_route, haversine_km, search_web_free
+
+
+def parse_trip_cities(city_name: str) -> list[str]:
+    """Parse single or multi-city string (e.g. 'Tokyo, Osaka' or 'Tokyo / Kyoto') into clean city names."""
+    parts = [p.strip() for p in re.split(r"[,/&→>]+", city_name or "") if p.strip()]
+    dedup: list[str] = []
+    seen: set[str] = set()
+    for p in parts:
+        key = p.lower()
+        if key not in seen:
+            seen.add(key)
+            dedup.append(p)
+    return dedup or ([city_name.strip()] if (city_name or "").strip() else [])
+
+
+def resolve_day_city(trip_city_name: str, day_theme_note: str | None) -> str:
+    """Resolve the active city for a specific trip day (supports multi-city itineraries)."""
+    note = (day_theme_note or "").strip()
+    if note.lower().startswith("kota:"):
+        c = note.split(":", 1)[1].strip()
+        if c:
+            return c
+    cities = parse_trip_cities(trip_city_name)
+    if note and any(note.lower() == c.lower() for c in cities):
+        return note
+    return cities[0] if cities else (trip_city_name or "").strip()
 
 
 def _date_range(start_iso: str, end_iso: str) -> list[str]:
@@ -49,6 +77,7 @@ def serialize_trip(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]
                 "dayNumber": d["day_number"],
                 "tripDate": d["trip_date"],
                 "themeNote": d["theme_note"],
+                "dayCity": resolve_day_city(row["city_name"], d["theme_note"]),
                 "items": [
                     {
                         "id": it["id"],
@@ -86,6 +115,7 @@ def serialize_trip(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]
         "name": row["name"],
         "countryName": row["country_name"],
         "cityName": row["city_name"],
+        "cities": parse_trip_cities(row["city_name"]),
         "startDate": row["start_date"],
         "endDate": row["end_date"],
         "hotelName": row["hotel_name"],
@@ -137,6 +167,10 @@ def create_trip(
     trip_id = new_id("trp")
     now = utc_now_iso()
 
+    cities = parse_trip_cities(city_name)
+    normalized_city_label = ", ".join(cities)
+    raw_day_cities = payload.get("dayCities") if isinstance(payload.get("dayCities"), list) else None
+
     conn.execute(
         """
         INSERT INTO trips (
@@ -149,7 +183,7 @@ def create_trip(
             trip_id,
             name[:160],
             country_name,
-            city_name[:120],
+            normalized_city_label[:160],
             dates[0],
             dates[-1],
             (payload.get("hotelName") or "").strip() or None,
@@ -165,10 +199,19 @@ def create_trip(
         ),
     )
 
+    total_days = len(dates)
     for idx, d_str in enumerate(dates, start=1):
+        if raw_day_cities and idx - 1 < len(raw_day_cities) and str(raw_day_cities[idx - 1]).strip():
+            assigned_city = str(raw_day_cities[idx - 1]).strip()
+        elif len(cities) > 1:
+            city_idx = min(len(cities) - 1, ((idx - 1) * len(cities)) // total_days)
+            assigned_city = cities[city_idx]
+        else:
+            assigned_city = cities[0] if cities else city_name
+        theme_note = f"Kota: {assigned_city}" if assigned_city else ""
         conn.execute(
-            "INSERT INTO trip_days (id, trip_id, day_number, trip_date, theme_note) VALUES (?, ?, ?, ?, '')",
-            (new_id("day"), trip_id, idx, d_str),
+            "INSERT INTO trip_days (id, trip_id, day_number, trip_date, theme_note) VALUES (?, ?, ?, ?, ?)",
+            (new_id("day"), trip_id, idx, d_str, theme_note),
         )
 
     log_audit(
@@ -178,9 +221,53 @@ def create_trip(
         action="trip.created",
         entity_type="trip",
         entity_id=trip_id,
-        details={"name": name, "city": city_name, "days": len(dates)},
+        details={"name": name, "cities": cities, "days": len(dates)},
     )
     return get_trip(conn, trip_id)  # type: ignore[return-value]
+
+
+def update_trip_day_city(
+    conn: sqlite3.Connection,
+    trip_id: str,
+    day_number: int,
+    day_city: str,
+    *,
+    actor_label: str = "dashboard",
+) -> dict[str, Any] | None:
+    trip = conn.execute("SELECT * FROM trips WHERE id = ?", (trip_id,)).fetchone()
+    if not trip:
+        return None
+    day = conn.execute(
+        "SELECT id FROM trip_days WHERE trip_id = ? AND day_number = ?",
+        (trip_id, day_number),
+    ).fetchone()
+    if not day:
+        return None
+    clean_city = (day_city or "").strip()[:80]
+    if not clean_city:
+        raise ValueError("Nama kota hari tidak boleh kosong.")
+    conn.execute(
+        "UPDATE trip_days SET theme_note = ? WHERE id = ?",
+        (f"Kota: {clean_city}", day["id"]),
+    )
+    # Also ensure trip.city_name includes this city if newly added
+    existing_cities = parse_trip_cities(trip["city_name"])
+    if not any(c.lower() == clean_city.lower() for c in existing_cities):
+        existing_cities.append(clean_city)
+        conn.execute(
+            "UPDATE trips SET city_name = ?, updated_at = ? WHERE id = ?",
+            (", ".join(existing_cities)[:160], utc_now_iso(), trip_id),
+        )
+    log_audit(
+        conn,
+        actor_label=actor_label,
+        actor_source="dashboard",
+        action="trip.day_city_updated",
+        entity_type="trip_day",
+        entity_id=day["id"],
+        details={"dayNumber": day_number, "dayCity": clean_city},
+    )
+    return get_trip(conn, trip_id)
 
 
 def delete_trip(conn: sqlite3.Connection, trip_id: str, actor_label: str = "dashboard") -> bool:
@@ -299,16 +386,32 @@ async def generate_day_itinerary(
         ).fetchall()
     }
 
-    # Candidate places strictly from SQLite matching this trip's city
-    # (never pad a Tokyo day with places from Fukuoka 1,000 km away!)
-    city_slug = slugify(trip["city_name"])
+    # Candidate places strictly from SQLite matching THIS DAY'S city (supports multi-city trips cleanly!)
+    # Prioritize non-Hotel spots for sightseeing/dining stops so hotels aren't scheduled as daytime visits
+    active_city = resolve_day_city(trip["city_name"], day["theme_note"])
+    city_slug = slugify(active_city)
 
     city_candidates = conn.execute(
-        "SELECT * FROM places WHERE city_slug = ? ORDER BY is_saved DESC, added_order DESC",
+        """
+        SELECT * FROM places
+        WHERE city_slug = ?
+        ORDER BY
+            CASE WHEN LOWER(COALESCE(category, '')) = 'hotel' THEN 1 ELSE 0 END ASC,
+            is_saved DESC,
+            added_order DESC
+        """,
         (city_slug,),
     ).fetchall()
 
-    pool = [r for r in city_candidates if r["id"] not in locked_place_ids and r["id"] not in other_used_ids]
+    pool = [
+        r
+        for r in city_candidates
+        if r["id"] not in locked_place_ids
+        and r["id"] not in other_used_ids
+        and (r["category"] or "").lower() != "hotel"
+    ]
+    if not pool:
+        pool = [r for r in city_candidates if r["id"] not in locked_place_ids and r["id"] not in other_used_ids]
 
     needed = max(0, target_stops - len(locked_rows))
     chosen_rows: list[sqlite3.Row] = []
@@ -352,8 +455,8 @@ async def generate_day_itinerary(
         (day["id"],),
     )
 
-    # Compute sequential schedule starting after any existing locked items or 09:30
-    current_min = 9 * 60 + 30
+    # Compute sequential schedule starting after any existing locked items or 10:00 (realistic shop/dining opening)
+    current_min = 10 * 60
     if locked_rows:
         last_locked_end = max(_parse_hhmm(r["end_time"], current_min) for r in locked_rows)
         current_min = max(current_min, last_locked_end + 30)
@@ -410,7 +513,7 @@ async def generate_day_itinerary(
         total_now = len(locked_rows) + len(ordered_new)
         shortage_message = (
             f"Database lokal saat ini hanya memiliki {total_now} tempat yang cocok untuk "
-            f"{trip['city_name']}, {trip['country_name']} (target {target_stops} tempat). "
+            f"{active_city}, {trip['country_name']} (target {target_stops} tempat). "
             "Travel AI tidak menambahkan tempat karangan — gunakan AI Discovery atau Tambah Tempat untuk melengkapi koleksi terlebih dahulu."
         )
 
@@ -424,6 +527,7 @@ async def generate_day_itinerary(
         details={
             "tripId": trip_id,
             "dayNumber": day_number,
+            "dayCity": active_city,
             "lockedPreserved": len(locked_rows),
             "addedCount": len(ordered_new),
             "rejectedHallucinatedIds": rejected_ai_ids,
@@ -434,12 +538,13 @@ async def generate_day_itinerary(
     return {
         "trip": get_trip(conn, trip_id),
         "dayNumber": day_number,
+        "dayCity": active_city,
         "lockedPreserved": len(locked_rows),
         "addedCount": len(ordered_new),
         "rejectedHallucinatedIds": rejected_ai_ids,
         "insufficientPlaces": insufficient,
         "shortageMessage": shortage_message,
-        "suggestedDiscoveryQuery": f"Rekomendasi tempat makan dan wisata menarik di {trip['city_name']}, {trip['country_name']}"
+        "suggestedDiscoveryQuery": f"Rekomendasi tempat makan dan wisata menarik di {active_city}, {trip['country_name']}"
         if insufficient
         else None,
     }
@@ -635,7 +740,21 @@ def create_shopping_item(
         ),
     )
     log_audit(conn, actor_label=actor_label, actor_source="dashboard", action="shopping.created", entity_type="shopping_item", entity_id=sid)
-    return list_shopping_items(conn)[0]
+    created = conn.execute("SELECT * FROM shopping_items WHERE id = ?", (sid,)).fetchone()
+    return {
+        "id": created["id"],
+        "tripId": created["trip_id"],
+        "itemName": created["item_name"],
+        "countryName": created["country_name"],
+        "storeName": created["store_name"],
+        "estimatedPrice": created["estimated_price"],
+        "forWhom": created["for_whom"],
+        "status": created["status"],
+        "notes": created["notes"],
+        "createdBy": created["created_by"],
+        "createdAt": created["created_at"],
+        "updatedAt": created["updated_at"],
+    }
 
 
 def update_shopping_item(
@@ -692,3 +811,108 @@ def update_shopping_item(
 def delete_shopping_item(conn: sqlite3.Connection, item_id: str) -> bool:
     cur = conn.execute("DELETE FROM shopping_items WHERE id = ?", (item_id,))
     return cur.rowcount > 0
+
+
+async def enrich_shopping_item_info(
+    conn: sqlite3.Connection,
+    item_id: str,
+    settings: Settings,
+    router: LocalAIRouter,
+    *,
+    actor_label: str = "dashboard",
+) -> dict[str, Any]:
+    """Use free public web search + Local Qwen3.5 4B to look up concise factual info about a shopping item/souvenir."""
+    row = conn.execute("SELECT * FROM shopping_items WHERE id = ?", (item_id,)).fetchone()
+    if not row:
+        raise LookupError("Item belanja tidak ditemukan.")
+
+    item_name = row["item_name"]
+    country = row["country_name"]
+    query = f"{item_name} {country} souvenir snack product"
+    web_res = await search_web_free(query, settings, limit=4)
+    results = web_res.get("results") or []
+    sources = [r["url"] for r in results if r.get("url")]
+
+    snippets = "\n".join(f"- {r['title']} ({r['url']}): {r['snippet']}" for r in results)
+    system_prompt = (
+        "Kamu adalah asisten riset oleh-oleh & barang belanja Travel AI lokal. "
+        "Buat ringkasan faktual 1-2 kalimat dalam bahasa Indonesia tentang barang berikut HANYA dari informasi sumber publik atau pengetahuan produk yang jelas (JANGAN mengarang harga palsu atau toko palsu — isi null bila tidak disebut). "
+        "Kembalikan JSON ketat: "
+        '{"summary": string|null, "storeSuggestion": string|null, "estimatedPrice": string|null}'
+    )
+    user_prompt = (
+        f"Barang: {item_name}\n"
+        f"Negara: {country}\n"
+        f"Toko saat ini: {row['store_name'] or '-'}\n"
+        f"Harga saat ini: {row['estimated_price'] or '-'}\n"
+        f"Catatan saat ini: {row['notes'] or '-'}\n"
+        f"Sumber web gratis:\n{snippets or '(tidak ada cuplikan web)'}"
+    )
+
+    updated_fields: list[str] = []
+    ai_res = await router.chat_json(
+        task_type="extraction",
+        system_prompt=system_prompt,
+        user_prompt=user_prompt,
+        num_predict=260,
+    )
+    data = ai_res.get("data") or {}
+
+    new_notes = row["notes"] or ""
+    summary = data.get("summary")
+    if isinstance(summary, str) and summary.strip() and summary.strip().lower() not in ("null", "none"):
+        clean_sum = summary.strip()[:380]
+        if not new_notes or len(new_notes) <= 35:
+            new_notes = clean_sum
+            updated_fields.append("notes")
+        elif clean_sum.lower() not in new_notes.lower():
+            new_notes = f"{new_notes} — {clean_sum}"[:480]
+            updated_fields.append("notes")
+
+    new_store = row["store_name"] or ""
+    store_sug = data.get("storeSuggestion")
+    if not new_store and isinstance(store_sug, str) and store_sug.strip() and store_sug.strip().lower() not in ("null", "none"):
+        new_store = store_sug.strip()[:160]
+        updated_fields.append("storeName")
+
+    new_price = row["estimated_price"] or ""
+    price_sug = data.get("estimatedPrice")
+    if not new_price and isinstance(price_sug, str) and price_sug.strip() and price_sug.strip().lower() not in ("null", "none"):
+        new_price = price_sug.strip()[:80]
+        updated_fields.append("estimatedPrice")
+
+    if updated_fields:
+        conn.execute(
+            "UPDATE shopping_items SET store_name = ?, estimated_price = ?, notes = ?, updated_at = ? WHERE id = ?",
+            (new_store, new_price, new_notes, utc_now_iso(), item_id),
+        )
+        log_audit(
+            conn,
+            actor_label=actor_label,
+            actor_source="dashboard",
+            action="shopping.enriched",
+            entity_type="shopping_item",
+            entity_id=item_id,
+            details={"updatedFields": updated_fields, "sources": sources[:2]},
+        )
+
+    refreshed = conn.execute("SELECT * FROM shopping_items WHERE id = ?", (item_id,)).fetchone()
+    return {
+        "updatedFields": updated_fields,
+        "sourcesUsed": sources[:2],
+        "modelUsed": ai_res.get("modelUsed"),
+        "item": {
+            "id": refreshed["id"],
+            "tripId": refreshed["trip_id"],
+            "itemName": refreshed["item_name"],
+            "countryName": refreshed["country_name"],
+            "storeName": refreshed["store_name"],
+            "estimatedPrice": refreshed["estimated_price"],
+            "forWhom": refreshed["for_whom"],
+            "status": refreshed["status"],
+            "notes": refreshed["notes"],
+            "createdBy": refreshed["created_by"],
+            "createdAt": refreshed["created_at"],
+            "updatedAt": refreshed["updated_at"],
+        },
+    }

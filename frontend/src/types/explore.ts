@@ -175,6 +175,7 @@ export interface TripDay {
   dayNumber: number;
   tripDate: string;
   themeNote: string;
+  dayCity?: string;
   items: ItineraryStop[];
 }
 
@@ -183,6 +184,7 @@ export interface TripRecord {
   name: string;
   countryName: string;
   cityName: string;
+  cities?: string[];
   startDate: string;
   endDate: string;
   hotelName: string | null;

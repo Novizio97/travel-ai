@@ -19,6 +19,7 @@ export const EXPLORE_IMAGES = {
   fukuoka: new URL('../assets/images/city_fukuoka.jpg', import.meta.url).href,
   sapporo: new URL('../assets/images/city_sapporo.jpg', import.meta.url).href,
   yokohama: new URL('../assets/images/city_yokohama.jpg', import.meta.url).href,
+  kawasaki: new URL('../assets/images/city_kawasaki.jpg', import.meta.url).href,
   seoul: new URL('../assets/images/city_seoul.jpg', import.meta.url).href,
   bangkok: new URL('../assets/images/city_bangkok.jpg', import.meta.url).href,
   taipei: new URL('../assets/images/city_taipei.jpg', import.meta.url).href,
@@ -361,7 +362,7 @@ export const MOCK_CITIES: CityItem[] = [
     countryName: 'Japan',
     shortIntro:
       'Greater Tokyo bayfront city connecting local neighborhood spots from your personal collection.',
-    coverImage: EXPLORE_IMAGES.yokohama,
+    coverImage: EXPLORE_IMAGES.kawasaki,
     isPopularExample: false,
   },
 ];

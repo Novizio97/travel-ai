@@ -222,6 +222,20 @@ export const travelApi = {
     apiFetch<{ deleted: boolean }>(`/api/trips/${encodeURIComponent(tripId)}`, {
       method: 'DELETE',
     }),
+  updateTripDayCity: async (
+    tripId: string,
+    dayNumber: number,
+    dayCity: string,
+  ): Promise<TripRecord> => {
+    const res = await apiFetch<{ trip: TripRecord }>(
+      `/api/trips/${encodeURIComponent(tripId)}/days/${dayNumber}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ dayCity }),
+      },
+    );
+    return res.trip;
+  },
   generateTripDay: (tripId: string, dayNumber: number, targetStops = 4) =>
     apiFetch<{ job: JobRecord }>(
       `/api/trips/${encodeURIComponent(tripId)}/days/${dayNumber}/generate`,
@@ -297,6 +311,13 @@ export const travelApi = {
     apiFetch<{ deleted: boolean }>(`/api/shopping/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
+  enrichShoppingItem: (id: string) =>
+    apiFetch<{
+      updatedFields: string[];
+      sourcesUsed: string[];
+      modelUsed?: string;
+      item: ShoppingItem;
+    }>(`/api/shopping/${encodeURIComponent(id)}/enrich`, { method: 'POST' }),
 
   // Knowledge & Reviews & Telegram Drafts
   listKnowledge: async (): Promise<KnowledgeItem[]> => {

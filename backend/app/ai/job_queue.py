@@ -26,7 +26,7 @@ from app.services.places_service import (
     slugify,
     validate_required_identity,
 )
-from app.services.trip_service import generate_day_itinerary
+from app.services.trip_service import generate_day_itinerary, resolve_day_city
 from app.services.web_research import fetch_public_url_metadata, search_web_free
 
 logger = logging.getLogger("travel_ai.queue")
@@ -615,10 +615,38 @@ class SerialJobWorker:
             trip = conn.execute("SELECT * FROM trips WHERE id = ?", (trip_id,)).fetchone()
             if not trip:
                 raise LookupError("Trip tidak ditemukan.")
-            candidates = conn.execute(
-                "SELECT id, name, category, food_type, district, city_name, opening_hours, short_description FROM places WHERE country_slug = ? OR city_slug = ? LIMIT 40",
-                (normalize_country(trip["country_name"])[0], slugify(trip["city_name"])),
+            day = conn.execute(
+                "SELECT * FROM trip_days WHERE trip_id = ? AND day_number = ?",
+                (trip_id, day_number),
+            ).fetchone()
+            active_city = resolve_day_city(trip["city_name"], day["theme_note"] if day else "")
+            raw_candidates = conn.execute(
+                """
+                SELECT id, name, category, food_type, district, city_name, opening_hours, short_description, lat, lng
+                FROM places
+                WHERE city_slug = ? AND LOWER(COALESCE(category, '')) != 'hotel'
+                ORDER BY (CASE WHEN lat IS NOT NULL AND lng IS NOT NULL THEN 0 ELSE 1 END) ASC, is_saved DESC, added_order DESC
+                LIMIT 45
+                """,
+                (slugify(active_city),),
             ).fetchall()
+            # Build a balanced, compact <= 18 candidate list (mixing Restaurants/Cafes, Shopping, Attractions)
+            buckets: dict[str, list[Any]] = {"dining": [], "shopping": [], "explore": []}
+            for r in raw_candidates:
+                cat_l = (r["category"] or "").lower()
+                if cat_l in ("restaurants", "cafes"):
+                    buckets["dining"].append(r)
+                elif cat_l == "shopping":
+                    buckets["shopping"].append(r)
+                else:
+                    buckets["explore"].append(r)
+            candidates = (buckets["dining"][:7] + buckets["shopping"][:6] + buckets["explore"][:6])[:18]
+            if len(candidates) < 12:
+                seen_c = {c["id"] for c in candidates}
+                for r in raw_candidates:
+                    if r["id"] not in seen_c and len(candidates) < 18:
+                        candidates.append(r)
+                        seen_c.add(r["id"])
 
         ai_selected_ids: list[str] = []
         ai_notes: dict[str, str] = {}
@@ -627,20 +655,20 @@ class SerialJobWorker:
 
         if candidates:
             cand_lines = "\n".join(
-                f"- ID={r['id']} | {r['name']} | {r['category'] or 'Lainnya'} | {r['district'] or '-'}, {r['city_name']} | Jam: {r['opening_hours'] or 'belum diketahui'}"
+                f"- ID={r['id']} | {r['name']} | {r['category'] or 'Lainnya'} | {r['district'] or '-'}, {r['city_name']}"
                 for r in candidates
             )
             system_prompt = (
                 "Kamu menyusun urutan itinerary 1 hari Travel AI. "
-                "ATURAN WAJIB: Kamu HANYA boleh memilih ID dari daftar kandidat database di bawah. "
-                "DILARANG keras membuat nama tempat baru. "
+                "ATURAN WAJIB: Kamu HANYA boleh memilih ID dari daftar kandidat database di bawah; DILARANG membuat tempat baru. "
+                "Buat variasi yang nyaman: maksimal 2 tempat makan/restoran per hari (campur dengan Shopping/Attractions/Cafes bila tersedia) dan utamakan distrik yang berdekatan. "
                 "Kembalikan JSON: {\"selectedIds\": [\"id1\", ...], \"notesById\": {\"id1\": \"alasan singkat\"}}"
             )
             user_prompt = (
-                f"Trip: {trip['name']} ({trip['city_name']}, {trip['country_name']}), Hari ke-{day_number}.\n"
+                f"Trip: {trip['name']} (Hari ke-{day_number} di kota {active_city}, {trip['country_name']}).\n"
                 f"Hotel: {trip['hotel_name'] or 'belum diisi'}. Jumlah orang: {trip['travelers_count']}.\n"
                 f"Arahan bebas pengguna: {trip['preferences'] or 'tidak ada arahan khusus'}.\n"
-                f"Pilih hingga {target_stops} tempat terbaik dari kandidat SQLite berikut:\n{cand_lines}"
+                f"Pilih hingga {target_stops} tempat terbaik di {active_city} dari kandidat SQLite berikut:\n{cand_lines}"
             )
             try:
                 ai_res = await self.router.chat_json(

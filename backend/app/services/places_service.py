@@ -66,7 +66,7 @@ DEFAULT_CITY_IMAGES = {
     "yogyakarta": "/src/assets/images/city_jogja.jpg",
     "jogja": "/src/assets/images/city_jogja.jpg",
     "bandung": "/src/assets/images/city_bandung.jpg",
-    "kawasaki": "/src/assets/images/city_yokohama.jpg",
+    "kawasaki": "/src/assets/images/city_kawasaki.jpg",
 }
 FALLBACK_COVER_IMAGE = "/src/assets/images/country_japan.jpg"
 

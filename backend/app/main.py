@@ -54,10 +54,12 @@ from app.services.trip_service import (
     delete_itinerary_item,
     delete_shopping_item,
     delete_trip,
+    enrich_shopping_item_info,
     get_trip,
     list_shopping_items,
     list_trips,
     update_shopping_item,
+    update_trip_day_city,
 )
 from app.services.url_safety import validate_public_url
 from app.services.web_research import geocode_place_nominatim
@@ -832,6 +834,25 @@ def create_app(custom_settings: Settings | None = None, *, start_workers: bool =
             raise HTTPException(status_code=404, detail="Trip tidak ditemukan.")
         return {"deleted": True}
 
+    @app.patch("/api/trips/{trip_id}/days/{day_number}")
+    def api_update_trip_day(
+        trip_id: str,
+        day_number: int,
+        payload: dict[str, Any],
+        session: dict[str, Any] = Depends(_require_auth),
+    ):
+        day_city = str(payload.get("dayCity") or "").strip()
+        try:
+            with get_conn(settings.db_path) as conn:
+                trip = update_trip_day_city(
+                    conn, trip_id, day_number, day_city, actor_label=session["actorLabel"]
+                )
+            if not trip:
+                raise HTTPException(status_code=404, detail="Trip atau hari tidak ditemukan.")
+            return {"trip": trip}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
     @app.post("/api/trips/{trip_id}/days/{day_number}/generate", status_code=202)
     def api_generate_trip_day(
         trip_id: str,
@@ -935,6 +956,16 @@ def create_app(custom_settings: Settings | None = None, *, start_workers: bool =
         if not item:
             raise HTTPException(status_code=404, detail="Item belanja tidak ditemukan.")
         return {"item": item}
+
+    @app.post("/api/shopping/{item_id}/enrich")
+    async def api_enrich_shopping(item_id: str, session: dict[str, Any] = Depends(_require_auth)):
+        try:
+            with get_conn(settings.db_path) as conn:
+                return await enrich_shopping_item_info(
+                    conn, item_id, settings, router, actor_label=session["actorLabel"]
+                )
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
 
     @app.delete("/api/shopping/{item_id}")
     def api_delete_shopping(item_id: str, session: dict[str, Any] = Depends(_require_auth)):
